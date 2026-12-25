@@ -43,7 +43,7 @@ omarchy restart shell                    # load changed QML; reloadPlugins keeps
    - It is launched through `setpriv --pdeathsig TERM` so it dies with the shell, and exits quietly on a broken pipe. Keep both: without them it can outlive the card.
 
 2. **The JSON contract is unchecked**
-   - Shape: `{cpu, total, used, top: [{name, kib, pids}]}`. `cpu` is a 0–1 fraction, `pids` lists the processes the card's close button sends SIGTERM to (empty: no button), everything else is KiB.
+   - Shape: `{cpu, total, used, top: [{name, kib, pids}]}`. `cpu` is a 0–1 fraction, `pids` lists the processes the card's close button sends SIGTERM to (empty: button disabled), everything else is KiB.
    - It comes from the `Stats` struct in `src/main.zig` and the fields of `Program` in `src/process.zig`. Renaming either breaks the QML with no compile error: change both sides together.
    - The row count comes from `TOP_COUNT` in `src/process.zig`: the `Repeater` in `ui/BarWidget.qml` follows the length of `top`. Only its placeholder count before the first sample, 10, is set by hand.
 

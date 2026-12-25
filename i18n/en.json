@@ -6,5 +6,6 @@
   "top": "Top memory",
   "close": "Close",
   "confirm": "Close %1?",
-  "cancel": "Cancel"
+  "cancel": "Cancel",
+  "blocked": "Can't be closed from here"
 }
