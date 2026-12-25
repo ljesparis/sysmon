@@ -1,7 +1,8 @@
 # sysmon
 
 An Omarchy bar widget: an icon that, when clicked, shows CPU, memory and the 10
-programs using the most memory. The red ✕ on a program closes it, after asking.
+programs using the most memory. The red ✕ on a program closes it, after asking;
+it is dimmed when the program can't be closed.
 Right click opens `btop`.
 
 The UI is QML; a Zig binary collects the data (requires 0.17.1).

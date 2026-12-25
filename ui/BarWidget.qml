@@ -138,17 +138,28 @@ BarWidget {
             hoverColor: Commons.Color.urgent
             onClicked: root.terminate(row.program)
           }
+          // Always painted, but dimmed and blocked unless a fresh sample allows closing.
           // While asking, this cancels: a double click must not close anything.
           PanelActionButton {
             id: closeButton
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            visible: row.closable
+            enabled: row.closable
             iconText: row.asking ? "󰅖" : "󰅙"
             tooltipText: strings.t(row.asking ? "cancel" : "close")
             foreground: row.asking ? Commons.Color.popups.text : Commons.Color.urgent
             hoverColor: foreground
             onClicked: root.confirming = row.asking ? "" : row.program.name
+          }
+          // The disabled button ignores the mouse, so its tooltip lives in an item on top.
+          Item {
+            anchors.fill: closeButton
+            visible: root.fresh && row.program !== null && !row.closable
+            HoverHandler { id: blockedHover }
+            PanelToolTip {
+              visible: blockedHover.hovered
+              text: strings.t("blocked")
+            }
           }
         }
       }
