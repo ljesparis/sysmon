@@ -1,0 +1,7 @@
+{
+  "tooltip": "CPU y memoria",
+  "cpu": "CPU",
+  "memory": "Memoria",
+  "used": "%1 de %2 GiB",
+  "top": "Mayor consumo de memoria"
+}

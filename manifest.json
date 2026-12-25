@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "ljesparis.sysmon",
+  "name": "System monitor",
+  "version": "1.0.0",
+  "author": "ljesparis",
+  "description": "CPU, memory and the programs using the most memory",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "ui/BarWidget.qml" },
+  "barWidget": {
+    "displayName": "System monitor",
+    "description": "CPU, memory and the programs using the most memory",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "centerEnd"
+  }
+}

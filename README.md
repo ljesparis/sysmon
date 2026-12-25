@@ -1,0 +1,101 @@
+# sysmon
+
+An Omarchy bar widget: an icon that, when clicked, shows CPU, memory and the 10
+programs using the most memory. Right click opens `btop`.
+
+The UI is QML; a Zig binary collects the data (requires 0.17.1).
+
+| File | What it does |
+|---|---|
+| `src/root.zig` | Module root: re-exports what `main.zig` uses |
+| `src/cpu.zig` | Reads CPU use from `/proc/stat` |
+| `src/memory.zig` | Reads system memory from `/proc/meminfo` |
+| `src/process.zig` | Groups memory by program and picks the ones using the most |
+| `src/utils.zig` | Shared parsing functions |
+| `src/main.zig` | Prints a JSON line every 2 s |
+| `ui/BarWidget.qml` | Icon and card; runs `bin/sysmon` only while the card is open |
+| `ui/Meter.qml` | Label, value and progress bar |
+| `i18n/` | English and Spanish text |
+| `manifest.json` | Plugin metadata for Omarchy |
+| `install.sh` | Builds and installs the plugin |
+| `.github/workflows/ci.yml` | Checks the format and runs the tests on GitHub |
+| `LICENSE` | MIT license |
+
+## Trying it locally
+
+None of steps 1 to 3 touch the bar you are using.
+
+### 1. The tests
+
+```bash
+zig build test --summary all
+```
+
+### 2. The data
+
+```bash
+zig build run                       # Ctrl+C to quit
+zig build run | head -1 | jq        # a single sample
+```
+
+`cpu` goes from 0 to 1; everything else is KiB.
+
+### 3. The QML, without installing
+
+```bash
+omarchy agent look plugin .
+```
+
+Draws the icon with your theme, saves a capture and lists QML errors with file
+and line, including those in the card. There is no need to build first. The
+capture only shows the icon: to see the card you have to install.
+
+### 4. On the real bar
+
+```bash
+./install.sh
+```
+
+Builds, validates and copies the plugin to `~/.config/omarchy/plugins/<id>/`,
+with the `id` from `manifest.json`, and puts the icon in the center of the bar if
+it isn't there yet. It overwrites the installed version.
+
+Click the icon and check that:
+
+- The card opens, and closes when you click outside it.
+- The numbers change every 2 seconds.
+- Right click opens `btop`.
+- With the card closed, `pgrep -af bin/sysmon` returns nothing.
+
+### Adjusting the design
+
+1. Edit the QML in this folder.
+2. Run `./install.sh`, then `omarchy restart shell`: the bar keeps the old QML in
+   memory until it restarts.
+3. Open the card and repeat.
+
+Edits here don't affect the bar until you install. To have the card open by
+itself after each reload, set `popupOpen: true` in `ui/BarWidget.qml`. Set it back
+to `false` when you finish: while it is open, it samples continuously.
+
+## Changing the id
+
+The id follows the Omarchy convention, `<username>.<name>`. To change it, edit
+both `manifest.json` and `moduleName` in `ui/BarWidget.qml`, and remove the old
+one from the bar.
+
+## If something fails
+
+```bash
+journalctl --user -f | grep -i sysmon        # live QML errors
+pgrep -af bin/sysmon                         # must only match while the card is open
+omarchy-shell shell reloadPlugins            # force a reload
+omarchy restart shell                        # load changed QML; reloadPlugins keeps the old version cached
+```
+
+To remove the icon, delete the `ljesparis.sysmon` entry from
+`~/.config/omarchy/shell.json`.
+
+## License
+
+[MIT](LICENSE)
