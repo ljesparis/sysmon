@@ -2,6 +2,8 @@ const std = @import("std");
 const Io = std.Io;
 const utils = @import("utils.zig");
 
+const MEMORY_STATS = "/proc/meminfo";
+
 /// System memory, in KiB.
 pub const Memory = struct {
     total: u64,
@@ -11,10 +13,11 @@ pub const Memory = struct {
         var buffer: [8192]u8 = undefined;
         return parse(try Io.Dir.cwd().readFile(
             io,
-            "/proc/meminfo",
+            MEMORY_STATS,
             &buffer,
         ));
     }
+
     fn parse(meminfo: []const u8) !Memory {
         const total = utils.kibField(meminfo, "MemTotal") orelse return error.InvalidMeminfo;
         const available = utils.kibField(meminfo, "MemAvailable") orelse return error.InvalidMeminfo;

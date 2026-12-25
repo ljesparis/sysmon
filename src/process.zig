@@ -47,6 +47,9 @@ pub fn getTopPrograms(arena: Allocator, io: Io) ![]const Program {
 
     var processes: ProcessMap = .empty;
     var entries = proc.iterate();
+
+    // Read every process. Entries that aren't a pid, and processes that can't
+    // be read, are skipped.
     while (try entries.next(io)) |entry| {
         const pid = std.fmt.parseInt(u32, entry.name, 10) catch continue;
         const process = try readProcess(arena, io, proc, pid) orelse continue;
@@ -135,6 +138,7 @@ fn printableName(
 ) Allocator.Error![]const u8 {
     const copy = try arena.dupe(u8, name);
     if (!std.unicode.utf8ValidateSlice(copy)) {
+        // Replace every non-ASCII byte, which always leaves valid UTF-8.
         for (copy) |*byte| {
             if (byte.* >= 0x80) byte.* = '?';
         }
@@ -149,11 +153,14 @@ fn rank(
     const Total = struct { kib: u64 = 0, pids: std.ArrayList(u32) = .empty };
     var totals: std.StringHashMapUnmanaged(Total) = .empty;
     var all = processes.iterator();
+    // Group processes by program: add up their memory and collect the pids that
+    // close it. Only main processes are collected, as helpers go with them.
     while (all.next()) |entry| {
         const process = entry.value_ptr.*;
         const name = programName(processes, process);
         const total = try totals.getOrPutValue(arena, name, .{});
         total.value_ptr.kib += process.kib;
+
         // Without an exe it is another user's process, which we can't signal.
         if (process.exe != null and !isSessionProgram(name) and
             sameProgramParent(processes, process) == null)
@@ -164,6 +171,7 @@ fn rank(
 
     var programs: std.ArrayList(Program) = .empty;
     var it = totals.iterator();
+    // Turn the map into a list, since a map can't be sorted.
     while (it.next()) |total| {
         try programs.append(arena, .{
             .name = total.key_ptr.*,
@@ -182,6 +190,7 @@ fn programName(
     process: Process,
 ) []const u8 {
     var current = process;
+    // Climb to the topmost ancestor running the same executable.
     // Bounded because /proc isn't read atomically: reused pids could form a loop.
     for (0..64) |_| {
         current = sameProgramParent(processes, current) orelse break;
@@ -197,6 +206,7 @@ fn sameProgramParent(processes: *const ProcessMap, process: Process) ?Process {
 }
 
 fn isSessionProgram(name: []const u8) bool {
+    // Names must match exactly, as /proc reports them (cut to 15 bytes).
     for (SESSION_PROGRAMS) |program| {
         if (std.mem.eql(u8, name, program)) return true;
     }
