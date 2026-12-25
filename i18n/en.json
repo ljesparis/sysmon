@@ -3,5 +3,8 @@
   "cpu": "CPU",
   "memory": "Memory",
   "used": "%1 of %2 GiB",
-  "top": "Top memory"
+  "top": "Top memory",
+  "close": "Close",
+  "confirm": "Close %1?",
+  "cancel": "Cancel"
 }

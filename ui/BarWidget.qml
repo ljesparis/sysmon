@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
@@ -13,8 +14,20 @@ BarWidget {
 
   property bool popupOpen: false
   property var stats: null
+  // False until a sample arrives after opening: older pids may have been reused.
+  property bool fresh: false
+  // Name of the program waiting for confirmation. Not its row: rows get reordered.
+  property string confirming: ""
+
+  onPopupOpenChanged: { fresh = false; confirming = "" }
 
   function close() { popupOpen = false }
+
+  // SIGTERM, so the program can save its work and exit by itself.
+  function terminate(program) {
+    confirming = ""
+    Quickshell.execDetached(["kill", "-TERM"].concat(program.pids.map(String)))
+  }
 
   function gib(kib) { return Commons.I18n.formatNumber(kib / 1048576, 1) }
   function size(kib) {
@@ -31,7 +44,7 @@ BarWidget {
       decodeURIComponent(String(Qt.resolvedUrl("../bin/sysmon")).replace(/^file:\/\//, ""))]
     stdout: SplitParser {
       onRead: function(line) {
-        try { root.stats = JSON.parse(line) } catch (e) { console.warn("sysmon: bad sample", e) }
+        try { root.stats = JSON.parse(line); root.fresh = root.popupOpen } catch (e) { console.warn("sysmon: bad sample", e) }
       }
     }
   }
@@ -93,12 +106,50 @@ BarWidget {
       // (TOP_COUNT in src/process.zig) so the card keeps its size when it lands.
       Repeater {
         model: root.stats ? root.stats.top.length : 10
-        Meter {
+        Item {
+          id: row
           required property int index
           readonly property var program: root.stats ? root.stats.top[index] || null : null
-          label: program ? program.name : "–"
-          value: program ? root.size(program.kib) : ""
-          fraction: program ? program.kib / root.stats.total : 0
+          readonly property bool closable: root.fresh && program !== null && program.pids.length > 0
+          readonly property bool asking: closable && root.confirming === program.name
+          width: parent.width
+          height: Math.max(meter.implicitHeight, closeButton.height)
+
+          Meter {
+            id: meter
+            anchors.left: parent.left
+            anchors.right: row.asking ? confirmButton.left : closeButton.left
+            anchors.rightMargin: Style.space(8)
+            anchors.verticalCenter: parent.verticalCenter
+            label: !row.program ? "–" : !row.asking ? row.program.name
+              : strings.t("confirm").arg(row.program.name
+                + (row.program.pids.length > 1 ? " (" + row.program.pids.length + ")" : ""))
+            value: row.program && !row.asking ? root.size(row.program.kib) : ""
+            fraction: row.program ? row.program.kib / root.stats.total : 0
+          }
+          PanelActionButton {
+            id: confirmButton
+            anchors.right: closeButton.left
+            anchors.verticalCenter: parent.verticalCenter
+            visible: row.asking
+            iconText: "󰄬"
+            tooltipText: strings.t("close")
+            foreground: Commons.Color.urgent
+            hoverColor: Commons.Color.urgent
+            onClicked: root.terminate(row.program)
+          }
+          // While asking, this cancels: a double click must not close anything.
+          PanelActionButton {
+            id: closeButton
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            visible: row.closable
+            iconText: row.asking ? "󰅖" : "󰅙"
+            tooltipText: strings.t(row.asking ? "cancel" : "close")
+            foreground: row.asking ? Commons.Color.popups.text : Commons.Color.urgent
+            hoverColor: foreground
+            onClicked: root.confirming = row.asking ? "" : row.program.name
+          }
         }
       }
     }

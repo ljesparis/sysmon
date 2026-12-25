@@ -1,7 +1,8 @@
 # sysmon
 
 An Omarchy bar widget: an icon that, when clicked, shows CPU, memory and the 10
-programs using the most memory. Right click opens `btop`.
+programs using the most memory. The red ✕ on a program closes it, after asking.
+Right click opens `btop`.
 
 The UI is QML; a Zig binary collects the data (requires 0.17.1).
 
@@ -38,7 +39,7 @@ zig build run                       # Ctrl+C to quit
 zig build run | head -1 | jq        # a single sample
 ```
 
-`cpu` goes from 0 to 1; everything else is KiB.
+`cpu` goes from 0 to 1, `pids` are the processes the ✕ closes; everything else is KiB.
 
 ### 3. The QML, without installing
 
@@ -64,6 +65,7 @@ Click the icon and check that:
 
 - The card opens, and closes when you click outside it.
 - The numbers change every 2 seconds.
+- The ✕ on a program asks first, and a double click on it closes nothing.
 - Right click opens `btop`.
 - With the card closed, `pgrep -af bin/sysmon` returns nothing.
 

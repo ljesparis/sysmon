@@ -3,5 +3,8 @@
   "cpu": "CPU",
   "memory": "Memoria",
   "used": "%1 de %2 GiB",
-  "top": "Mayor consumo de memoria"
+  "top": "Mayor consumo de memoria",
+  "close": "Cerrar",
+  "confirm": "¿Cerrar %1?",
+  "cancel": "Cancelar"
 }
