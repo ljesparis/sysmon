@@ -5,7 +5,7 @@ Working protocol for coding agents. Scope: entire repository.
 ## 1) Project snapshot
 
 sysmon is an Omarchy bar widget: an icon whose card shows CPU, memory and the
-top 10 programs by memory. The UI is QML (Quickshell); a Zig 0.17.1 binary
+top 10 programs by memory, each with a button to close it. The UI is QML (Quickshell); a Zig 0.17.1 binary
 collects the data from `/proc`.
 
 Constraints that drive every design decision:
@@ -43,7 +43,7 @@ omarchy restart shell                    # load changed QML; reloadPlugins keeps
    - It is launched through `setpriv --pdeathsig TERM` so it dies with the shell, and exits quietly on a broken pipe. Keep both: without them it can outlive the card.
 
 2. **The JSON contract is unchecked**
-   - Shape: `{cpu, total, used, top: [{name, kib}]}`. `cpu` is a 0–1 fraction, everything else is KiB.
+   - Shape: `{cpu, total, used, top: [{name, kib, pids}]}`. `cpu` is a 0–1 fraction, `pids` lists the processes the card's close button sends SIGTERM to (empty: no button), everything else is KiB.
    - It comes from the `Stats` struct in `src/main.zig` and the fields of `Program` in `src/process.zig`. Renaming either breaks the QML with no compile error: change both sides together.
    - The row count comes from `TOP_COUNT` in `src/process.zig`: the `Repeater` in `ui/BarWidget.qml` follows the length of `top`. Only its placeholder count before the first sample, 10, is set by hand.
 

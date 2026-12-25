@@ -5,10 +5,24 @@ const Allocator = std.mem.Allocator;
 const utils = @import("utils.zig");
 
 pub const TOP_COUNT = 10;
+/// Closing any of these takes down the bar or the whole session.
+const SESSION_PROGRAMS = [_][]const u8{
+    "systemd",
+    "dbus-broker",
+    "dbus-broker-lau",
+    "dbus-daemon",
+    "start-hyprland",
+    "Hyprland",
+    "Xwayland",
+    "quickshell",
+};
 
 pub const Program = struct {
     name: []const u8,
     kib: u64,
+    /// The processes to signal to close the program. Helpers are left out, as
+    /// they go with their parent. Empty when it can't or shouldn't be closed.
+    pids: []const u32,
 
     fn moreMemory(_: void, a: Program, b: Program) bool {
         return a.kib > b.kib;
@@ -33,6 +47,9 @@ pub fn getTopPrograms(arena: Allocator, io: Io) ![]const Program {
 
     var processes: ProcessMap = .empty;
     var entries = proc.iterate();
+
+    // Read every process. Entries that aren't a pid, and processes that can't
+    // be read, are skipped.
     while (try entries.next(io)) |entry| {
         const pid = std.fmt.parseInt(u32, entry.name, 10) catch continue;
         const process = try readProcess(arena, io, proc, pid) orelse continue;
@@ -86,6 +103,7 @@ fn readProcess(
         .kib = kib,
     };
 }
+
 fn procPath(
     buffer: *[32]u8,
     pid: u32,
@@ -120,6 +138,7 @@ fn printableName(
 ) Allocator.Error![]const u8 {
     const copy = try arena.dupe(u8, name);
     if (!std.unicode.utf8ValidateSlice(copy)) {
+        // Replace every non-ASCII byte, which always leaves valid UTF-8.
         for (copy) |*byte| {
             if (byte.* >= 0x80) byte.* = '?';
         }
@@ -131,17 +150,34 @@ fn rank(
     arena: Allocator,
     processes: *const ProcessMap,
 ) Allocator.Error![]const Program {
-    var totals: std.StringHashMapUnmanaged(u64) = .empty;
-    var all = processes.valueIterator();
-    while (all.next()) |process| {
-        const total = try totals.getOrPutValue(arena, programName(processes, process.*), 0);
-        total.value_ptr.* += process.kib;
+    const Total = struct { kib: u64 = 0, pids: std.ArrayList(u32) = .empty };
+    var totals: std.StringHashMapUnmanaged(Total) = .empty;
+    var all = processes.iterator();
+    // Group processes by program: add up their memory and collect the pids that
+    // close it. Only main processes are collected, as helpers go with them.
+    while (all.next()) |entry| {
+        const process = entry.value_ptr.*;
+        const name = programName(processes, process);
+        const total = try totals.getOrPutValue(arena, name, .{});
+        total.value_ptr.kib += process.kib;
+
+        // Without an exe it is another user's process, which we can't signal.
+        if (process.exe != null and !isSessionProgram(name) and
+            sameProgramParent(processes, process) == null)
+        {
+            try total.value_ptr.pids.append(arena, entry.key_ptr.*);
+        }
     }
 
     var programs: std.ArrayList(Program) = .empty;
     var it = totals.iterator();
+    // Turn the map into a list, since a map can't be sorted.
     while (it.next()) |total| {
-        try programs.append(arena, .{ .name = total.key_ptr.*, .kib = total.value_ptr.* });
+        try programs.append(arena, .{
+            .name = total.key_ptr.*,
+            .kib = total.value_ptr.kib,
+            .pids = total.value_ptr.pids.items,
+        });
     }
     std.mem.sort(Program, programs.items, {}, Program.moreMemory);
     return programs.items[0..@min(TOP_COUNT, programs.items.len)];
@@ -154,14 +190,27 @@ fn programName(
     process: Process,
 ) []const u8 {
     var current = process;
+    // Climb to the topmost ancestor running the same executable.
     // Bounded because /proc isn't read atomically: reused pids could form a loop.
     for (0..64) |_| {
-        const exe = current.exe orelse break;
-        const parent = processes.get(current.ppid) orelse break;
-        if (!std.mem.eql(u8, exe, parent.exe orelse break)) break;
-        current = parent;
+        current = sameProgramParent(processes, current) orelse break;
     }
     return current.name;
+}
+
+/// The parent, when it runs the same executable.
+fn sameProgramParent(processes: *const ProcessMap, process: Process) ?Process {
+    const exe = process.exe orelse return null;
+    const parent = processes.get(process.ppid) orelse return null;
+    return if (std.mem.eql(u8, exe, parent.exe orelse return null)) parent else null;
+}
+
+fn isSessionProgram(name: []const u8) bool {
+    // Names must match exactly, as /proc reports them (cut to 15 bytes).
+    for (SESSION_PROGRAMS) |program| {
+        if (std.mem.eql(u8, name, program)) return true;
+    }
+    return false;
 }
 
 test "helpers count towards their parent's program" {
@@ -208,6 +257,33 @@ test "helpers count towards their parent's program" {
     try std.testing.expectEqualStrings("foot", top[1].name);
     try std.testing.expectEqualStrings("bash", top[2].name);
     try std.testing.expectEqualStrings("systemd", top[3].name);
+}
+
+test "only the main processes of closable programs are listed" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var processes: ProcessMap = .empty;
+    try processes.put(arena, 10, .{ .name = "firefox", .ppid = 1, .exe = "/firefox", .kib = 400 });
+    try processes.put(arena, 11, .{ .name = "Web Content", .ppid = 10, .exe = "/firefox", .kib = 100 });
+    // Two separate instances of one program.
+    try processes.put(arena, 20, .{ .name = "bash", .ppid = 1, .exe = "/bash", .kib = 200 });
+    try processes.put(arena, 21, .{ .name = "bash", .ppid = 1, .exe = "/bash", .kib = 200 });
+    // Another user's, and part of the session.
+    try processes.put(arena, 30, .{ .name = "dockerd", .ppid = 1, .exe = null, .kib = 300 });
+    try processes.put(arena, 40, .{ .name = "Hyprland", .ppid = 1, .exe = "/Hyprland", .kib = 50 });
+
+    const top = try rank(arena, &processes);
+    try std.testing.expectEqual(4, top.len);
+    try std.testing.expectEqualStrings("firefox", top[0].name);
+    try std.testing.expectEqualSlices(u32, &.{10}, top[0].pids);
+    try std.testing.expectEqualStrings("bash", top[1].name);
+    try std.testing.expectEqual(2, top[1].pids.len);
+    try std.testing.expectEqualStrings("dockerd", top[2].name);
+    try std.testing.expectEqual(0, top[2].pids.len);
+    try std.testing.expectEqualStrings("Hyprland", top[3].name);
+    try std.testing.expectEqual(0, top[3].pids.len);
 }
 
 test "names that are not UTF-8 are made printable" {
