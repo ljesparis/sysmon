@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as Controls
 import Quickshell
 import Quickshell.Io
 import qs.Commons
@@ -19,7 +20,6 @@ BarWidget {
   // Name of the program waiting for confirmation. Not its row: rows get reordered.
   property string confirming: ""
 
-  // The binary sends every program, largest first; the card shows this many.
   readonly property int rowCount: 10
   readonly property string query: search.text.trim().toLowerCase()
   readonly property var matches: {
@@ -30,7 +30,10 @@ BarWidget {
     })
   }
 
-  onQueryChanged: confirming = ""
+  onQueryChanged: {
+    confirming = ""
+    list.positionViewAtBeginning()
+  }
   onPopupOpenChanged: {
     fresh = false
     confirming = ""
@@ -156,13 +159,31 @@ BarWidget {
         text: strings.t("none")
         opacity: 0.7
       }
-      // The largest matches. Until the first sample, placeholders so the card
-      // keeps its size when it lands.
-      Repeater {
-        model: root.stats ? Math.min(root.rowCount, root.matches.length) : root.rowCount
-        ProgramRow {
+      // Every match, largest first. Until the first sample, placeholders so the
+      // card keeps its size when it lands.
+      ListView {
+        id: list
+        width: parent.width + popup.padding
+        height: Math.min(contentHeight, Style.space(360))
+        spacing: Style.space(12)
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentHeight > height
+
+        Controls.ScrollBar.vertical: Controls.ScrollBar {
+          policy: Controls.ScrollBar.AsNeeded
+          palette.mid: Util.alpha(Commons.Color.popups.text, 0.6)
+          palette.dark: Commons.Color.popups.text
+        }
+
+        model: ScriptModel {
+          values: Array.from({ length: root.stats ? root.matches.length : root.rowCount }, (_, i) => i)
+        }
+
+        delegate: ProgramRow {
           required property int index
-          width: parent.width
+
+          width: column.width
           program: root.matches[index] || null
           translations: strings
           value: program ? root.size(program.kib) : ""
