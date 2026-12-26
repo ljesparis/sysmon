@@ -5,7 +5,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// Left click: CPU, memory and the top programs by memory. Right click: btop.
+// Left click: CPU, memory and the programs by memory, with a search. Right click: btop.
 BarWidget {
   id: root
   moduleName: "ljesparis.sysmon"
@@ -19,7 +19,15 @@ BarWidget {
   // Name of the program waiting for confirmation. Not its row: rows get reordered.
   property string confirming: ""
 
-  onPopupOpenChanged: { fresh = false; confirming = "" }
+  // The binary sends every program, largest first; the card shows this many.
+  readonly property int rowCount: 10
+  readonly property string query: search.text.trim().toLowerCase()
+  readonly property var matches: !stats ? [] : stats.top.filter(function(program) {
+    return program.name.toLowerCase().includes(query)
+  })
+
+  onQueryChanged: confirming = ""
+  onPopupOpenChanged: { fresh = false; confirming = ""; search.clear() }
 
   function close() { popupOpen = false }
 
@@ -65,12 +73,14 @@ BarWidget {
     }
   }
 
-  PopupCard {
+  // Not a PopupCard: those only get the keyboard after a click inside.
+  KeyboardPanel {
     id: popup
     anchorItem: root
     bar: root.bar
     owner: root
     open: root.popupOpen
+    focusTarget: search
     contentWidth: popup.fittedContentWidth(Style.space(300))
     contentHeight: popup.fittedContentHeight(column.implicitHeight)
 
@@ -102,14 +112,31 @@ BarWidget {
         font.family: Style.font.family
         font.pixelSize: Style.font.body
       }
-      // One row per program received. Until the first sample, 10 placeholders
-      // (TOP_COUNT in src/process.zig) so the card keeps its size when it lands.
+      TextField {
+        id: search
+        width: parent.width
+        placeholderText: strings.t("search")
+        foreground: Commons.Color.popups.text
+        // The first Escape clears the search, the next one closes the card.
+        Keys.onEscapePressed: text ? clear() : root.close()
+      }
+      Text {
+        visible: root.stats !== null && root.matches.length === 0
+        textFormat: Text.PlainText
+        text: strings.t("none")
+        color: Commons.Color.popups.text
+        opacity: 0.7
+        font.family: Style.font.family
+        font.pixelSize: Style.font.body
+      }
+      // The largest matches. Until the first sample, placeholders so the card
+      // keeps its size when it lands.
       Repeater {
-        model: root.stats ? root.stats.top.length : 10
+        model: root.stats ? Math.min(root.rowCount, root.matches.length) : root.rowCount
         Item {
           id: row
           required property int index
-          readonly property var program: root.stats ? root.stats.top[index] || null : null
+          readonly property var program: root.matches[index] || null
           readonly property bool closable: root.fresh && program !== null && program.pids.length > 0
           readonly property bool asking: closable && root.confirming === program.name
           width: parent.width

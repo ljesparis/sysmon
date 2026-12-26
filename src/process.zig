@@ -4,7 +4,6 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const utils = @import("utils.zig");
 
-pub const TOP_COUNT = 10;
 /// Closing any of these takes down the bar or the whole session.
 const SESSION_PROGRAMS = [_][]const u8{
     "systemd",
@@ -20,8 +19,6 @@ const SESSION_PROGRAMS = [_][]const u8{
 pub const Program = struct {
     name: []const u8,
     kib: u64,
-    /// The processes to signal to close the program. Helpers are left out, as
-    /// they go with their parent. Empty when it can't or shouldn't be closed.
     pids: []const u32,
 
     fn moreMemory(_: void, a: Program, b: Program) bool {
@@ -39,9 +36,9 @@ const Process = struct {
 
 const ProcessMap = std.AutoHashMapUnmanaged(u32, Process);
 
-/// The programs using the most memory, largest first. Allocates freely from
+/// Every program with memory of its own, largest first. Allocates freely from
 /// `arena`, which the caller is expected to reset.
-pub fn getTopPrograms(arena: Allocator, io: Io) ![]const Program {
+pub fn getPrograms(arena: Allocator, io: Io) ![]const Program {
     var proc = try Io.Dir.cwd().openDir(io, "/proc", .{ .iterate = true });
     defer proc.close(io);
 
@@ -55,7 +52,7 @@ pub fn getTopPrograms(arena: Allocator, io: Io) ![]const Program {
         const process = try readProcess(arena, io, proc, pid) orelse continue;
         try processes.put(arena, pid, process);
     }
-    return rank(arena, &processes);
+    return groupByProgram(arena, &processes);
 }
 
 /// Null when the process has exited, or has no memory of its own (kernel threads).
@@ -146,7 +143,7 @@ fn printableName(
     return copy;
 }
 
-fn rank(
+fn groupByProgram(
     arena: Allocator,
     processes: *const ProcessMap,
 ) Allocator.Error![]const Program {
@@ -180,7 +177,7 @@ fn rank(
         });
     }
     std.mem.sort(Program, programs.items, {}, Program.moreMemory);
-    return programs.items[0..@min(TOP_COUNT, programs.items.len)];
+    return programs.items;
 }
 
 /// Helpers running their parent's binary count as the parent's program
@@ -250,7 +247,7 @@ test "helpers count towards their parent's program" {
         .kib = 30,
     });
 
-    const top = try rank(arena, &processes);
+    const top = try groupByProgram(arena, &processes);
     try std.testing.expectEqual(4, top.len);
     try std.testing.expectEqualStrings("firefox", top[0].name);
     try std.testing.expectEqual(300, top[0].kib);
@@ -274,7 +271,7 @@ test "only the main processes of closable programs are listed" {
     try processes.put(arena, 30, .{ .name = "dockerd", .ppid = 1, .exe = null, .kib = 300 });
     try processes.put(arena, 40, .{ .name = "Hyprland", .ppid = 1, .exe = "/Hyprland", .kib = 50 });
 
-    const top = try rank(arena, &processes);
+    const top = try groupByProgram(arena, &processes);
     try std.testing.expectEqual(4, top.len);
     try std.testing.expectEqualStrings("firefox", top[0].name);
     try std.testing.expectEqualSlices(u32, &.{10}, top[0].pids);
