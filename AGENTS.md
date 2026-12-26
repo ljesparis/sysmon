@@ -4,7 +4,7 @@ Working protocol for coding agents. Scope: entire repository.
 
 ## 1) Project snapshot
 
-sysmon is an Omarchy bar widget: an icon whose card shows CPU, memory and the
+sysmon is an Omarchy bar widget: an icon whose card shows CPU (total and, expanded, each one), memory and the
 top 10 programs by memory, each with a button to close it, and a search over all of them. The UI is QML (Quickshell); a Zig 0.17.1 binary
 collects the data from `/proc`.
 
@@ -43,8 +43,8 @@ omarchy restart shell                    # load changed QML; reloadPlugins keeps
    - It is launched through `setpriv --pdeathsig TERM` so it dies with the shell, and exits quietly on a broken pipe. Keep both: without them it can outlive the card.
 
 2. **The JSON contract is unchecked**
-   - Shape: `{cpu, total, used, top: [{name, kib, pids}]}`. `cpu` is a 0–1 fraction, `pids` lists the processes the card's close button sends SIGTERM to (empty: button disabled), everything else is KiB.
-   - It comes from the `Stats` struct in `src/main.zig` and the fields of `Program` in `src/process.zig`. Renaming either breaks the QML with no compile error: change both sides together.
+   - Shape: `{cpu, cpus: [{name, busy}], total, used, top: [{name, kib, pids}]}`. `cpu` (the total) and `busy` (each CPU) are 0–1 fractions, `pids` lists the processes the card's close button sends SIGTERM to (empty: button disabled), everything else is KiB.
+   - It comes from the `Stats` struct in `src/main.zig`, `CpuUsage` in `src/cpu.zig` and the fields of `Program` in `src/process.zig`. Renaming any of them breaks the QML with no compile error: change both sides together.
    - `top` holds every program, largest first. `ui/BarWidget.qml` filters it by the search and shows the first `rowCount`.
 
 3. **`/proc` is not a snapshot**
@@ -67,7 +67,7 @@ omarchy restart shell                    # load changed QML; reloadPlugins keeps
 - **Collect in Zig, present in QML.** The binary emits raw numbers; units, rounding, locale and translated text belong to the widget.
 - **Separate parsing from reading.** `parse` takes text and `read` does the I/O, as in `src/cpu.zig` and `src/memory.zig`, so tests never depend on the machine's `/proc`.
 - **Fail at the right level.** A malformed `/proc/stat` or `/proc/meminfo` is an error; one unreadable process is skipped. Never print an invented value.
-- **One sample, one arena.** Per-sample allocations go in the arena that `src/main.zig` resets; nothing in it may outlive the sample.
+- **One sample, one arena.** Per-sample allocations go in the arena that `src/main.zig` passes down. It alternates between two, so a sample survives only until the next one has been compared with it; nothing may outlive that.
 - **Test what you change.** New parsing or ranking logic needs a test, and a bug fix needs one that fails without the fix. QML has no tests: check it with `omarchy agent look plugin .`, and ask the user to install when the card itself needs a look.
 
 ## 4) Repository map and risk
@@ -80,7 +80,10 @@ src/memory.zig      system memory, from /proc/meminfo
 src/process.zig     memory per program, from /proc/<pid>
 src/utils.zig       shared parsing helpers
 ui/BarWidget.qml    icon, card and the process that feeds it
+ui/CardText.qml     text in the card's font and color
+ui/CpuSection.qml   total CPU and the list of each one
 ui/Meter.qml        label, value and progress bar
+ui/ProgramRow.qml   a program's memory and its close button
 i18n/               UI strings, en and es
 manifest.json       plugin metadata for Omarchy
 build.zig           build, tests and the list of installed files

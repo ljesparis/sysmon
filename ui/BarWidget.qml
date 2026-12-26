@@ -22,14 +22,24 @@ BarWidget {
   // The binary sends every program, largest first; the card shows this many.
   readonly property int rowCount: 10
   readonly property string query: search.text.trim().toLowerCase()
-  readonly property var matches: !stats ? [] : stats.top.filter(function(program) {
-    return program.name.toLowerCase().includes(query)
-  })
+  readonly property var matches: {
+    if (!stats)
+      return []
+    return stats.top.filter(function(program) {
+      return program.name.toLowerCase().includes(query)
+    })
+  }
 
   onQueryChanged: confirming = ""
-  onPopupOpenChanged: { fresh = false; confirming = ""; search.clear() }
+  onPopupOpenChanged: {
+    fresh = false
+    confirming = ""
+    search.clear()
+  }
 
-  function close() { popupOpen = false }
+  function close() {
+    popupOpen = false
+  }
 
   // SIGTERM, so the program can save its work and exit by itself.
   function terminate(program) {
@@ -37,22 +47,37 @@ BarWidget {
     Quickshell.execDetached(["kill", "-TERM"].concat(program.pids.map(String)))
   }
 
-  function gib(kib) { return Commons.I18n.formatNumber(kib / 1048576, 1) }
-  function size(kib) {
-    return kib >= 1048576 ? gib(kib) + " GiB" : Commons.I18n.formatNumber(Math.round(kib / 1024)) + " MiB"
+  function gib(kib) {
+    return Commons.I18n.formatNumber(kib / 1048576, 1)
   }
-  function percent(fraction) { return Commons.I18n.formatNumber(Math.round(fraction * 100)) + "%" }
 
-  Commons.Translations { id: strings; directory: Qt.resolvedUrl("../i18n") }
+  function size(kib) {
+    if (kib >= 1048576)
+      return gib(kib) + " GiB"
+    return Commons.I18n.formatNumber(Math.round(kib / 1024)) + " MiB"
+  }
+
+  Commons.Translations {
+    id: strings
+    directory: Qt.resolvedUrl("../i18n")
+  }
 
   // Samples only while the card is open, so the closed widget costs nothing.
   Process {
     running: root.popupOpen
-    command: ["setpriv", "--pdeathsig", "TERM",
-      decodeURIComponent(String(Qt.resolvedUrl("../bin/sysmon")).replace(/^file:\/\//, ""))]
+    command: {
+      const url = String(Qt.resolvedUrl("../bin/sysmon"))
+      const path = decodeURIComponent(url.replace(/^file:\/\//, ""))
+      return ["setpriv", "--pdeathsig", "TERM", path]
+    }
     stdout: SplitParser {
       onRead: function(line) {
-        try { root.stats = JSON.parse(line); root.fresh = root.popupOpen } catch (e) { console.warn("sysmon: bad sample", e) }
+        try {
+          root.stats = JSON.parse(line)
+          root.fresh = root.popupOpen
+        } catch (e) {
+          console.warn("sysmon: bad sample", e)
+        }
       }
     }
   }
@@ -89,28 +114,29 @@ BarWidget {
       width: parent.width
       spacing: Style.space(12)
 
-      Meter {
-        strong: true
-        label: strings.t("cpu")
-        value: root.stats ? root.percent(root.stats.cpu) : "–"
-        fraction: root.stats ? root.stats.cpu : 0
+      CpuSection {
+        width: parent.width
+        stats: root.stats
+        translations: strings
       }
       Meter {
         strong: true
         label: strings.t("memory")
-        value: root.stats ? strings.t("used").arg(root.gib(root.stats.used)).arg(root.gib(root.stats.total)) : "–"
+        value: {
+          if (!root.stats)
+            return "–"
+          return strings.t("used")
+            .arg(root.gib(root.stats.used))
+            .arg(root.gib(root.stats.total))
+        }
         fraction: root.stats ? root.stats.used / root.stats.total : 0
       }
 
       PanelSeparator { width: parent.width }
 
-      Text {
-        textFormat: Text.PlainText
+      CardText {
         text: strings.t("top")
-        color: Commons.Color.popups.text
         opacity: 0.7
-        font.family: Style.font.family
-        font.pixelSize: Style.font.body
       }
       TextField {
         id: search
@@ -118,76 +144,34 @@ BarWidget {
         placeholderText: strings.t("search")
         foreground: Commons.Color.popups.text
         // The first Escape clears the search, the next one closes the card.
-        Keys.onEscapePressed: text ? clear() : root.close()
+        Keys.onEscapePressed: {
+          if (text)
+            clear()
+          else
+            root.close()
+        }
       }
-      Text {
+      CardText {
         visible: root.stats !== null && root.matches.length === 0
-        textFormat: Text.PlainText
         text: strings.t("none")
-        color: Commons.Color.popups.text
         opacity: 0.7
-        font.family: Style.font.family
-        font.pixelSize: Style.font.body
       }
       // The largest matches. Until the first sample, placeholders so the card
       // keeps its size when it lands.
       Repeater {
         model: root.stats ? Math.min(root.rowCount, root.matches.length) : root.rowCount
-        Item {
-          id: row
+        ProgramRow {
           required property int index
-          readonly property var program: root.matches[index] || null
-          readonly property bool closable: root.fresh && program !== null && program.pids.length > 0
-          readonly property bool asking: closable && root.confirming === program.name
           width: parent.width
-          height: Math.max(meter.implicitHeight, closeButton.height)
-
-          Meter {
-            id: meter
-            anchors.left: parent.left
-            anchors.right: row.asking ? confirmButton.left : closeButton.left
-            anchors.rightMargin: Style.space(8)
-            anchors.verticalCenter: parent.verticalCenter
-            label: !row.program ? "–" : !row.asking ? row.program.name
-              : strings.t("confirm").arg(row.program.name
-                + (row.program.pids.length > 1 ? " (" + row.program.pids.length + ")" : ""))
-            value: row.program && !row.asking ? root.size(row.program.kib) : ""
-            fraction: row.program ? row.program.kib / root.stats.total : 0
-          }
-          PanelActionButton {
-            id: confirmButton
-            anchors.right: closeButton.left
-            anchors.verticalCenter: parent.verticalCenter
-            visible: row.asking
-            iconText: "󰄬"
-            tooltipText: strings.t("close")
-            foreground: Commons.Color.urgent
-            hoverColor: Commons.Color.urgent
-            onClicked: root.terminate(row.program)
-          }
-          // Always painted, but dimmed and blocked unless a fresh sample allows closing.
-          // While asking, this cancels: a double click must not close anything.
-          PanelActionButton {
-            id: closeButton
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            enabled: row.closable
-            iconText: row.asking ? "󰅖" : "󰅙"
-            tooltipText: strings.t(row.asking ? "cancel" : "close")
-            foreground: row.asking ? Commons.Color.popups.text : Commons.Color.urgent
-            hoverColor: foreground
-            onClicked: root.confirming = row.asking ? "" : row.program.name
-          }
-          // The disabled button ignores the mouse, so its tooltip lives in an item on top.
-          Item {
-            anchors.fill: closeButton
-            visible: root.fresh && row.program !== null && !row.closable
-            HoverHandler { id: blockedHover }
-            PanelToolTip {
-              visible: blockedHover.hovered
-              text: strings.t("blocked")
-            }
-          }
+          program: root.matches[index] || null
+          translations: strings
+          value: program ? root.size(program.kib) : ""
+          fraction: program ? program.kib / root.stats.total : 0
+          fresh: root.fresh
+          confirming: program !== null && root.confirming === program.name
+          onCloseRequested: root.confirming = program.name
+          onCanceled: root.confirming = ""
+          onConfirmed: root.terminate(program)
         }
       }
     }

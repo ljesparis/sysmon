@@ -18,26 +18,18 @@ Column {
     width: parent.width
     height: Math.max(name.implicitHeight, amount.implicitHeight)
 
-    Text {
+    CardText {
       id: name
       anchors.left: parent.left
       width: parent.width - amount.implicitWidth - Style.space(12)
       elide: Text.ElideRight
-      textFormat: Text.PlainText
       text: meter.label
-      color: Commons.Color.popups.text
-      font.family: Style.font.family
-      font.pixelSize: Style.font.body
       font.bold: meter.strong
     }
-    Text {
+    CardText {
       id: amount
       anchors.right: parent.right
-      textFormat: Text.PlainText
       text: meter.value
-      color: Commons.Color.popups.text
-      font.family: Style.font.family
-      font.pixelSize: Style.font.body
     }
   }
 
@@ -53,7 +45,12 @@ Column {
       radius: parent.radius
       width: parent.width * Math.max(0, Math.min(1, meter.fraction))
       color: meter.strong && meter.fraction >= 0.9 ? Commons.Color.urgent : Commons.Color.accent
-      Behavior on width { NumberAnimation { duration: Style.duration(180); easing.type: Easing.OutCubic } }
+      Behavior on width {
+        NumberAnimation {
+          duration: Style.duration(180)
+          easing.type: Easing.OutCubic
+        }
+      }
     }
   }
 }

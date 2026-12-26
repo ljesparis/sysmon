@@ -29,3 +29,20 @@ test "used memory excludes what is available" {
     const memory = try Memory.parse("MemTotal:  8000 kB\nMemFree:  100 kB\nMemAvailable:  5000 kB\n");
     try std.testing.expectEqual(Memory{ .total = 8000, .used = 3000 }, memory);
 }
+
+test "used memory is never negative" {
+    const memory = try Memory.parse("MemTotal:  8000 kB\nMemAvailable:  9000 kB\n");
+    try std.testing.expectEqual(Memory{ .total = 8000, .used = 0 }, memory);
+}
+
+test "malformed meminfo is an error" {
+    for ([_][]const u8{
+        "",
+        "MemTotal:  8000 kB\n",
+        "MemAvailable:  5000 kB\n",
+        "MemTotal:  x kB\nMemAvailable:  5000 kB\n",
+        "MemTotal:  8000 kB\nMemAvailable:\n",
+    }) |meminfo| {
+        try std.testing.expectError(error.InvalidMeminfo, Memory.parse(meminfo));
+    }
+}
