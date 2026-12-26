@@ -36,7 +36,7 @@ pub fn main(init: std.process.Init) !void {
     while (true) {
         const now = try sysmon.CpuTimes.read(io);
         const memory = try sysmon.Memory.read(io);
-        const top = try sysmon.getTopPrograms(arena.allocator(), io);
+        const top = try sysmon.getPrograms(arena.allocator(), io);
 
         printStats(out, .{
             .cpu = now.busySince(before),

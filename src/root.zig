@@ -6,8 +6,7 @@ const process = @import("process.zig");
 pub const CpuTimes = cpu.CpuTimes;
 pub const Memory = memory.Memory;
 pub const Program = process.Program;
-pub const getTopPrograms = process.getTopPrograms;
-pub const TOP_COUNT = process.TOP_COUNT;
+pub const getPrograms = process.getPrograms;
 
 // Tests only run in files referenced from a test block here.
 test {
