@@ -7,6 +7,8 @@ const sysmon = @import("sysmon");
 const Stats = struct {
     /// Busy fraction, 0 to 1.
     cpu: f64,
+    /// The same for each CPU, in the kernel's order.
+    cpus: []const sysmon.CpuUsage,
     /// Memory, in KiB.
     total: u64,
     used: u64,
@@ -27,19 +29,26 @@ pub fn main(init: std.process.Init) !void {
     var stdout: Io.File.Writer = .init(.stdout(), io, &buffer);
     const out = &stdout.interface;
 
-    // Holds one sample at a time.
-    var arena: std.heap.ArenaAllocator = .init(init.gpa);
-    defer arena.deinit();
+    // One for the current sample and one for the previous, whose CPU times are
+    // still needed to compare. They swap roles on every sample.
+    var arenas: [2]std.heap.ArenaAllocator = .{ .init(init.gpa), .init(init.gpa) };
+    defer for (&arenas) |*arena| arena.deinit();
+    var current: usize = 0;
 
-    var before = try sysmon.CpuTimes.read(io);
+    var before = try sysmon.CpuTimes.read(arenas[current].allocator(), io);
     try io.sleep(.fromMilliseconds(250), .awake);
     while (true) {
-        const now = try sysmon.CpuTimes.read(io);
+        current = 1 - current;
+        _ = arenas[current].reset(.retain_capacity);
+        const arena = arenas[current].allocator();
+
+        const now = try sysmon.CpuTimes.read(arena, io);
         const memory = try sysmon.Memory.read(io);
-        const top = try sysmon.getPrograms(arena.allocator(), io);
+        const top = try sysmon.getPrograms(arena, io);
 
         printStats(out, .{
-            .cpu = now.busySince(before),
+            .cpu = sysmon.getTotalCpuUsage(now, before),
+            .cpus = try sysmon.getUsageByCpu(arena, now, before),
             .total = memory.total,
             .used = memory.used,
             .top = top,
@@ -50,7 +59,6 @@ pub fn main(init: std.process.Init) !void {
         };
 
         before = now;
-        _ = arena.reset(.retain_capacity);
         try io.sleep(.fromSeconds(2), .awake);
     }
 }

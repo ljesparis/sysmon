@@ -26,7 +26,10 @@ pub fn build(b: *std.Build) void {
     for ([_][]const u8{
         "manifest.json",
         "ui/BarWidget.qml",
+        "ui/CardText.qml",
+        "ui/CpuSection.qml",
         "ui/Meter.qml",
+        "ui/ProgramRow.qml",
         "i18n/en.json",
         "i18n/es.json",
     }) |file| {

@@ -3,6 +3,7 @@
 An Omarchy bar widget: an icon that, when clicked, shows CPU, memory and the 10
 programs using the most memory, with a field to search all of them by name. The red ✕ on a program closes it, after asking;
 it is dimmed when the program can't be closed.
+Clicking the CPU row shows or hides the use of each CPU.
 Right click opens `btop`.
 
 The UI is QML; a Zig binary collects the data (requires 0.17.1).
@@ -16,7 +17,10 @@ The UI is QML; a Zig binary collects the data (requires 0.17.1).
 | `src/utils.zig` | Shared parsing functions |
 | `src/main.zig` | Prints a JSON line every 2 s |
 | `ui/BarWidget.qml` | Icon and card; runs `bin/sysmon` only while the card is open |
+| `ui/CardText.qml` | Text in the card's font and color |
+| `ui/CpuSection.qml` | Total CPU and the list of each one |
 | `ui/Meter.qml` | Label, value and progress bar |
+| `ui/ProgramRow.qml` | A program's memory and its close button |
 | `i18n/` | English and Spanish text |
 | `manifest.json` | Plugin metadata for Omarchy |
 | `install.sh` | Builds and installs the plugin |
@@ -40,7 +44,7 @@ zig build run                       # Ctrl+C to quit
 zig build run | head -1 | jq        # a single sample
 ```
 
-`cpu` goes from 0 to 1, `pids` are the processes the ✕ closes; everything else is KiB.
+`cpu` and each `busy` in `cpus` go from 0 to 1, `pids` are the processes the ✕ closes; everything else is KiB.
 
 ### 3. The QML, without installing
 
@@ -66,6 +70,7 @@ Click the icon and check that:
 
 - The card opens, and closes when you click outside it.
 - The numbers change every 2 seconds.
+- Clicking anywhere on the CPU row shows and hides each CPU.
 - Typing filters the programs by name. Escape clears the search, and pressed again closes the card.
 - The ✕ on a program asks first, and a double click on it closes nothing.
 - Right click opens `btop`.

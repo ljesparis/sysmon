@@ -1,6 +1,8 @@
 {
   "tooltip": "CPU y memoria",
   "cpu": "CPU",
+  "showCpus": "Mostrar cada CPU",
+  "hideCpus": "Ocultar cada CPU",
   "memory": "Memoria",
   "used": "%1 de %2 GiB",
   "top": "Programas que más memoria usan",
