@@ -1,6 +1,6 @@
 # sysmon
 
-An Omarchy bar widget: an icon that, when clicked, shows CPU, memory and the 10
+An Omarchy bar widget: an icon that, when clicked, shows CPU, memory and the
 programs using the most memory, with a field to search all of them by name. The red ✕ on a program closes it, after asking;
 it is dimmed when the program can't be closed.
 Clicking the CPU row shows or hides the use of each CPU.

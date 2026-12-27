@@ -5,7 +5,7 @@ Working protocol for coding agents. Scope: entire repository.
 ## 1) Project snapshot
 
 sysmon is an Omarchy bar widget: an icon whose card shows CPU (total and, expanded, each one), memory and the
-top 10 programs by memory, each with a button to close it, and a search over all of them. The UI is QML (Quickshell); a Zig 0.17.1 binary
+programs by memory in a scrollable list, each with a button to close it, and a search over all of them. The UI is QML (Quickshell); a Zig 0.17.1 binary
 collects the data from `/proc`.
 
 Constraints that drive every design decision:
@@ -45,7 +45,7 @@ omarchy restart shell                    # load changed QML; reloadPlugins keeps
 2. **The JSON contract is unchecked**
    - Shape: `{cpu, cpus: [{name, busy}], total, used, top: [{name, kib, pids}]}`. `cpu` (the total) and `busy` (each CPU) are 0–1 fractions, `pids` lists the processes the card's close button sends SIGTERM to (empty: button disabled), everything else is KiB.
    - It comes from the `Stats` struct in `src/main.zig`, `CpuUsage` in `src/cpu.zig` and the fields of `Program` in `src/process.zig`. Renaming any of them breaks the QML with no compile error: change both sides together.
-   - `top` holds every program, largest first. `ui/BarWidget.qml` filters it by the search and shows the first `rowCount`.
+   - `top` holds every program, largest first. `ui/BarWidget.qml` filters it by the search and shows every match in a scrollable list.
 
 3. **`/proc` is not a snapshot**
    - Processes vanish mid-read and pids get reused. Per-process read errors skip that process, and walks up the parent chain must be bounded.
@@ -118,7 +118,7 @@ When unsure, assume the higher tier. Never run `install.sh` unless the user aske
 - `popupOpen: true` in `ui/BarWidget.qml` keeps the card open across reloads. Set it back to `false` before finishing: while open it samples continuously.
 
 ### Change the number of rows
-- Change `rowCount` in `ui/BarWidget.qml`, then the texts that say 10 (README and section 1).
+- The list shows every match; its maximum `height` in `ui/BarWidget.qml` sets how many are visible at once. `rowCount` is only the number of placeholders before the first sample.
 
 ### Change the plugin id
 - Change `id` in `manifest.json` and `moduleName` in `ui/BarWidget.qml`; `install.sh` refuses to run if they differ.
