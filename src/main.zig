@@ -37,7 +37,9 @@ pub fn main(init: std.process.Init) !void {
     defer for (&arenas) |*arena| arena.deinit();
     var current: usize = 0;
 
+    // A first reading, so the first sample already has CPU use to show.
     var before = try sysmon.CpuTimes.read(arenas[current].allocator(), io);
+    var before_programs = try sysmon.getPrograms(arenas[current].allocator(), io, &.empty, 0);
     try io.sleep(.fromMilliseconds(250), .awake);
     while (true) {
         current = 1 - current;
@@ -46,7 +48,12 @@ pub fn main(init: std.process.Init) !void {
 
         const now = try sysmon.CpuTimes.read(arena, io);
         const memory = try sysmon.Memory.read(io);
-        const top = try sysmon.getPrograms(arena, io);
+        const programs = try sysmon.getPrograms(
+            arena,
+            io,
+            &before_programs.processes,
+            sysmon.getElapsedTicks(now, before),
+        );
 
         printStats(out, .{
             .cpu = sysmon.getTotalCpuUsage(now, before),
@@ -55,7 +62,7 @@ pub fn main(init: std.process.Init) !void {
             .used = memory.used,
             .cache = memory.cache,
             .free = memory.free,
-            .top = top,
+            .top = programs.programs,
         }) catch |err| {
             // Whoever was reading has gone, so there is nothing left to do.
             if (stdout.err) |cause| if (cause == error.BrokenPipe) return;
@@ -63,6 +70,7 @@ pub fn main(init: std.process.Init) !void {
         };
 
         before = now;
+        before_programs = programs;
         try io.sleep(.fromSeconds(2), .awake);
     }
 }

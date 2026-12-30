@@ -8,7 +8,7 @@
   "usedPart": "Used %1",
   "cachePart": "Cache %1",
   "freePart": "Free %1",
-  "top": "Top programs by memory",
+  "program": "Program",
   "search": "Search by program",
   "none": "No matches",
   "close": "Close",

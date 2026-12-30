@@ -5,7 +5,7 @@ Working protocol for coding agents. Scope: entire repository.
 ## 1) Project snapshot
 
 sysmon is an Omarchy bar widget: an icon whose card shows CPU (total and, expanded, each one), memory (used, reclaimable cache and free) and the
-programs by memory in a scrollable list, each with a button to close it, and a search over all of them. The UI is QML (Quickshell); a Zig 0.17.1 binary
+programs by memory or CPU in a scrollable list, each with a button to close it, and a search over all of them. The UI is QML (Quickshell); a Zig 0.17.1 binary
 collects the data from `/proc`.
 
 Constraints that drive every design decision:
@@ -43,16 +43,17 @@ omarchy restart shell                    # load changed QML; reloadPlugins keeps
    - It is launched through `setpriv --pdeathsig TERM` so it dies with the shell, and exits quietly on a broken pipe. Keep both: without them it can outlive the card.
 
 2. **The JSON contract is unchecked**
-   - Shape: `{cpu, cpus: [{name, busy}], total, used, cache, free, top: [{name, kib, pids, processes}]}`. `used + cache + free == total`, each defined from `/proc/meminfo` fields in `src/memory.zig`. `cpu` (the total) and `busy` (each CPU) are 0–1 fractions, `pids` lists the processes the card's close button sends SIGTERM to (empty: button disabled), `processes` counts every process in the program, helpers included, everything else is KiB.
+   - Shape: `{cpu, cpus: [{name, busy}], total, used, cache, free, top: [{name, kib, cpu, pids, processes}]}`. `used + cache + free == total`, each defined from `/proc/meminfo` fields in `src/memory.zig`. `cpu` (the total, and each program's share of the whole machine) and `busy` (each CPU) are 0–1 fractions, `pids` lists the processes the card's close button sends SIGTERM to (empty: button disabled), `processes` counts every process in the program, helpers included, everything else is KiB.
    - It comes from the `Stats` struct in `src/main.zig`, `CpuUsage` in `src/cpu.zig` and the fields of `Program` in `src/process.zig`. Renaming any of them breaks the QML with no compile error: change both sides together.
-   - `top` holds every program, largest first. `ui/BarWidget.qml` filters it by the search and shows every match in a scrollable list.
+   - `top` holds every program, largest first by memory. `ui/BarWidget.qml` filters it by the search, re-sorts it when sorting by CPU, and shows every match in a scrollable list.
 
 3. **`/proc` is not a snapshot**
    - Processes vanish mid-read and pids get reused. Per-process read errors skip that process, and walks up the parent chain must be bounded.
+   - CPU use compares each pid with the previous sample's processes, kept in the other arena; a pid whose `starttime` changed was reused and counts as 0, like a new one.
    - Process names are arbitrary bytes: make them valid UTF-8 before they reach the JSON.
    - The kernel cuts `Name` to 15 bytes. `fullName` in `src/process.zig` completes a cut name from the executable or a command line argument whose file name begins with it; `SESSION_PROGRAMS` uses the complete names.
 
-4. **Memory is counted per program, not per process**
+4. **Memory and CPU are counted per program, not per process**
    - PSS, so shared pages aren't counted repeatedly; RSS only for other users' processes, whose PSS is unreadable.
    - A process running the same executable as its parent counts under the parent's name (e.g. Firefox's helpers).
 
@@ -78,13 +79,13 @@ src/main.zig        sampling loop, prints the JSON
 src/root.zig        module exports and test registration
 src/cpu.zig         CPU use, from /proc/stat
 src/memory.zig      system memory, from /proc/meminfo
-src/process.zig     memory per program, from /proc/<pid>
+src/process.zig     memory and CPU per program, from /proc/<pid>
 src/utils.zig       shared parsing helpers
 ui/BarWidget.qml    icon, card and the process that feeds it
 ui/CardText.qml     text in the card's font and color
 ui/CpuSection.qml   total CPU and the list of each one
 ui/Meter.qml        label, value and progress bar
-ui/ProgramRow.qml   a program's memory and its close button
+ui/ProgramRow.qml   a program's row (name, memory and CPU) and its close button
 i18n/               UI strings, en and es
 manifest.json       plugin metadata for Omarchy
 build.zig           build, tests and the list of installed files
