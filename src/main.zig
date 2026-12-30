@@ -9,6 +9,8 @@ const Stats = struct {
     cpu: f64,
     /// The same for each CPU, in the kernel's order.
     cpus: []const sysmon.CpuUsage,
+    /// Degrees Celsius, null without a known CPU sensor or if it can't be read.
+    cpu_temp: ?f64,
     /// Memory, in KiB. used + cache + free == total; see sysmon.Memory.
     total: u64,
     used: u64,
@@ -37,6 +39,8 @@ pub fn main(init: std.process.Init) !void {
     defer for (&arenas) |*arena| arena.deinit();
     var current: usize = 0;
 
+    const sensor = sysmon.TemperatureSensor.find(io);
+
     // A first reading, so the first sample already has CPU use to show.
     var before = try sysmon.CpuTimes.read(arenas[current].allocator(), io);
     var before_programs = try sysmon.getPrograms(arenas[current].allocator(), io, &.empty, 0);
@@ -58,6 +62,7 @@ pub fn main(init: std.process.Init) !void {
         printStats(out, .{
             .cpu = sysmon.getTotalCpuUsage(now, before),
             .cpus = try sysmon.getUsageByCpu(arena, now, before),
+            .cpu_temp = if (sensor) |*s| s.read(io) else null,
             .total = memory.total,
             .used = memory.used,
             .cache = memory.cache,

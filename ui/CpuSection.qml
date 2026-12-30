@@ -27,6 +27,9 @@ Column {
       id: total
       strong: true
       label: section.translations.t("cpu") + (section.expanded ? " 󰅀" : " 󰅂")
+      // Hidden without a known sensor.
+      detail: section.stats && section.stats.cpu_temp != null
+        ? Commons.I18n.formatNumber(Math.round(section.stats.cpu_temp)) + " °C" : ""
       value: section.stats ? section.percent(section.stats.cpu) : "–"
       fraction: section.stats ? section.stats.cpu : 0
     }

@@ -4,9 +4,9 @@ Working protocol for coding agents. Scope: entire repository.
 
 ## 1) Project snapshot
 
-sysmon is an Omarchy bar widget: an icon whose card shows CPU (total and, expanded, each one), memory (used, reclaimable cache and free) and the
+sysmon is an Omarchy bar widget: an icon whose card shows CPU (total, temperature and, expanded, each one), memory (used, reclaimable cache and free) and the
 programs by memory or CPU in a scrollable list, each with a button to close it, and a search over all of them. The UI is QML (Quickshell); a Zig 0.17.1 binary
-collects the data from `/proc`.
+collects the data from `/proc` and `/sys`.
 
 Constraints that drive every design decision:
 
@@ -43,7 +43,7 @@ omarchy restart shell                    # load changed QML; reloadPlugins keeps
    - It is launched through `setpriv --pdeathsig TERM` so it dies with the shell, and exits quietly on a broken pipe. Keep both: without them it can outlive the card.
 
 2. **The JSON contract is unchecked**
-   - Shape: `{cpu, cpus: [{name, busy}], total, used, cache, free, top: [{name, kib, cpu, pids, processes}]}`. `used + cache + free == total`, each defined from `/proc/meminfo` fields in `src/memory.zig`. `cpu` (the total, and each program's share of the whole machine) and `busy` (each CPU) are 0–1 fractions, `pids` lists the processes the card's close button sends SIGTERM to (empty: button disabled), `processes` counts every process in the program, helpers included, everything else is KiB.
+   - Shape: `{cpu, cpus: [{name, busy}], cpu_temp, total, used, cache, free, top: [{name, kib, cpu, pids, processes}]}`. `used + cache + free == total`, each defined from `/proc/meminfo` fields in `src/memory.zig`. `cpu` (the total, and each program's share of the whole machine) and `busy` (each CPU) are 0–1 fractions, `pids` lists the processes the card's close button sends SIGTERM to (empty: button disabled), `processes` counts every process in the program, helpers included, `cpu_temp` is °C or `null` without a known sensor (see `src/temperature.zig`), everything else is KiB.
    - It comes from the `Stats` struct in `src/main.zig`, `CpuUsage` in `src/cpu.zig` and the fields of `Program` in `src/process.zig`. Renaming any of them breaks the QML with no compile error: change both sides together.
    - `top` holds every program, largest first by memory. `ui/BarWidget.qml` filters it by the search, re-sorts it when sorting by CPU, and shows every match in a scrollable list.
 
@@ -80,6 +80,7 @@ src/root.zig        module exports and test registration
 src/cpu.zig         CPU use, from /proc/stat
 src/memory.zig      system memory, from /proc/meminfo
 src/process.zig     memory and CPU per program, from /proc/<pid>
+src/temperature.zig CPU temperature, from /sys/class/hwmon
 src/utils.zig       shared parsing helpers
 ui/BarWidget.qml    icon, card and the process that feeds it
 ui/CardText.qml     text in the card's font and color
