@@ -109,7 +109,7 @@ BarWidget {
     owner: root
     open: root.popupOpen
     focusTarget: search
-    contentWidth: popup.fittedContentWidth(Style.space(300))
+    contentWidth: popup.fittedContentWidth(Style.space(360))
     contentHeight: popup.fittedContentHeight(column.implicitHeight)
 
     Column {
@@ -122,17 +122,53 @@ BarWidget {
         stats: root.stats
         translations: strings
       }
-      Meter {
-        strong: true
-        label: strings.t("memory")
-        value: {
-          if (!root.stats)
-            return "–"
-          return strings.t("used")
-            .arg(root.gib(root.stats.used))
-            .arg(root.gib(root.stats.total))
+      Column {
+        width: parent.width
+        spacing: Style.space(4)
+
+        Meter {
+          strong: true
+          label: strings.t("memory")
+          value: {
+            if (!root.stats)
+              return "–"
+            return strings.t("used")
+              .arg(root.gib(root.stats.used))
+              .arg(root.gib(root.stats.total))
+          }
+          fraction: root.stats ? root.stats.used / root.stats.total : 0
+          secondary: root.stats ? root.stats.cache / root.stats.total : 0
         }
-        fraction: root.stats ? root.stats.used / root.stats.total : 0
+        // What each part of the bar is, with its swatch.
+        Row {
+          spacing: Style.space(12)
+
+          Repeater {
+            model: [
+              { key: "usedPart", field: "used", color: Commons.Color.accent },
+              { key: "cachePart", field: "cache", color: Util.alpha(Commons.Color.accent, 0.4) },
+              { key: "freePart", field: "free", color: Util.alpha(Commons.Color.popups.text, 0.15) }
+            ]
+            Row {
+              required property var modelData
+              spacing: Style.space(4)
+
+              Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Style.space(8)
+                height: width
+                radius: width / 2
+                color: modelData.color
+              }
+              CardText {
+                font.pixelSize: Style.font.caption
+                color: Commons.Color.muted
+                text: strings.t(modelData.key)
+                  .arg(root.stats ? root.size(root.stats[modelData.field]) : "–")
+              }
+            }
+          }
+        }
       }
 
       PanelSeparator { width: parent.width }

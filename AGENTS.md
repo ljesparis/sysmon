@@ -4,7 +4,7 @@ Working protocol for coding agents. Scope: entire repository.
 
 ## 1) Project snapshot
 
-sysmon is an Omarchy bar widget: an icon whose card shows CPU (total and, expanded, each one), memory and the
+sysmon is an Omarchy bar widget: an icon whose card shows CPU (total and, expanded, each one), memory (used, reclaimable cache and free) and the
 programs by memory in a scrollable list, each with a button to close it, and a search over all of them. The UI is QML (Quickshell); a Zig 0.17.1 binary
 collects the data from `/proc`.
 
@@ -18,7 +18,7 @@ Constraints that drive every design decision:
 
 ```bash
 zig build test --summary all                             # all tests
-zig test src/root.zig --test-filter "used memory"        # one test, by name substring (build.zig has no filter option)
+zig test src/root.zig --test-filter "memory splits"      # one test, by name substring (build.zig has no filter option)
 zig fmt src build.zig                                    # format
 zig build run | head -1 | jq                             # one data sample
 omarchy agent look plugin .                              # render the icon and list QML errors, without installing or building
@@ -43,7 +43,7 @@ omarchy restart shell                    # load changed QML; reloadPlugins keeps
    - It is launched through `setpriv --pdeathsig TERM` so it dies with the shell, and exits quietly on a broken pipe. Keep both: without them it can outlive the card.
 
 2. **The JSON contract is unchecked**
-   - Shape: `{cpu, cpus: [{name, busy}], total, used, top: [{name, kib, pids, processes}]}`. `cpu` (the total) and `busy` (each CPU) are 0–1 fractions, `pids` lists the processes the card's close button sends SIGTERM to (empty: button disabled), `processes` counts every process in the program, helpers included, everything else is KiB.
+   - Shape: `{cpu, cpus: [{name, busy}], total, used, cache, free, top: [{name, kib, pids, processes}]}`. `used + cache + free == total`, each defined from `/proc/meminfo` fields in `src/memory.zig`. `cpu` (the total) and `busy` (each CPU) are 0–1 fractions, `pids` lists the processes the card's close button sends SIGTERM to (empty: button disabled), `processes` counts every process in the program, helpers included, everything else is KiB.
    - It comes from the `Stats` struct in `src/main.zig`, `CpuUsage` in `src/cpu.zig` and the fields of `Program` in `src/process.zig`. Renaming any of them breaks the QML with no compile error: change both sides together.
    - `top` holds every program, largest first. `ui/BarWidget.qml` filters it by the search and shows every match in a scrollable list.
 

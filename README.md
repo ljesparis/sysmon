@@ -3,6 +3,7 @@
 An Omarchy bar widget: an icon that, when clicked, shows CPU, memory and the
 programs using the most memory, with a field to search all of them by name. The ✕ on a program, red when hovered, closes it after asking;
 a lock takes its place when the program can't be closed.
+The memory bar splits into used, cache the kernel can reclaim, and free.
 Clicking the CPU row shows or hides the use of each CPU.
 Right click opens `btop`.
 
@@ -44,7 +45,7 @@ zig build run                       # Ctrl+C to quit
 zig build run | head -1 | jq        # a single sample
 ```
 
-`cpu` and each `busy` in `cpus` go from 0 to 1, `pids` are the processes the ✕ closes, `processes` how many the program groups; everything else is KiB.
+`cpu` and each `busy` in `cpus` go from 0 to 1, `pids` are the processes the ✕ closes, `processes` how many the program groups; everything else is KiB, and `used + cache + free` adds up to `total`.
 
 ### 3. The QML, without installing
 
