@@ -43,7 +43,7 @@ omarchy restart shell                    # load changed QML; reloadPlugins keeps
    - It is launched through `setpriv --pdeathsig TERM` so it dies with the shell, and exits quietly on a broken pipe. Keep both: without them it can outlive the card.
 
 2. **The JSON contract is unchecked**
-   - Shape: `{cpu, cpus: [{name, busy}], total, used, top: [{name, kib, pids}]}`. `cpu` (the total) and `busy` (each CPU) are 0–1 fractions, `pids` lists the processes the card's close button sends SIGTERM to (empty: button disabled), everything else is KiB.
+   - Shape: `{cpu, cpus: [{name, busy}], total, used, top: [{name, kib, pids, processes}]}`. `cpu` (the total) and `busy` (each CPU) are 0–1 fractions, `pids` lists the processes the card's close button sends SIGTERM to (empty: button disabled), `processes` counts every process in the program, helpers included, everything else is KiB.
    - It comes from the `Stats` struct in `src/main.zig`, `CpuUsage` in `src/cpu.zig` and the fields of `Program` in `src/process.zig`. Renaming any of them breaks the QML with no compile error: change both sides together.
    - `top` holds every program, largest first. `ui/BarWidget.qml` filters it by the search and shows every match in a scrollable list.
 
