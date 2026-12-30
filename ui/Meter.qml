@@ -3,7 +3,8 @@ import qs.Commons
 import qs.Commons as Commons
 
 // A label, its value, and a bar filled to `fraction`, then lighter up to
-// `fraction + secondary`.
+// `fraction + secondary`. A strong meter turns the theme's warning color from
+// 70% and urgent from 85%.
 Column {
   id: meter
 
@@ -14,6 +15,10 @@ Column {
   property real fraction: 0
   property real secondary: 0
   property bool strong: false
+
+  // Only the strong meters (the totals) warn, so the CPU list stays calm.
+  readonly property int level: !strong ? 0 : fraction >= 0.85 ? 2 : fraction >= 0.7 ? 1 : 0
+  readonly property color levelColor: [Commons.Color.accent, Commons.Color.warning, Commons.Color.urgent][level]
 
   width: parent ? parent.width : 0
   spacing: Style.space(4)
@@ -43,6 +48,7 @@ Column {
       id: amount
       anchors.right: parent.right
       text: meter.value
+      color: meter.level > 0 ? meter.levelColor : Commons.Color.popups.text
     }
   }
 
@@ -72,7 +78,7 @@ Column {
       height: parent.height
       radius: parent.radius
       width: parent.width * Math.max(0, Math.min(1, meter.fraction))
-      color: meter.strong && meter.fraction >= 0.9 ? Commons.Color.urgent : Commons.Color.accent
+      color: meter.levelColor
       Behavior on width {
         NumberAnimation {
           duration: Style.duration(180)
