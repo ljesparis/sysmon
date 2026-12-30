@@ -6,7 +6,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// Left click: CPU, memory and the programs by memory, with a search. Right click: btop.
+// Left click: CPU, memory and the programs by memory or CPU, with a search. Right click: btop.
 BarWidget {
   id: root
   moduleName: "ljesparis.sysmon"
@@ -19,21 +19,32 @@ BarWidget {
   property bool fresh: false
   // Name of the program waiting for confirmation. Not its row: rows get reordered.
   property string confirming: ""
+  // "memory" or "cpu": what the programs are sorted by.
+  property string sortBy: "memory"
 
   readonly property int rowCount: 10
+  // Program columns, shared by the header and every row.
+  readonly property real memoryWidth: Style.space(80)
+  readonly property real cpuWidth: Style.space(56)
+  readonly property real actionWidth: Math.round(Style.space(22)) | 1
   readonly property string query: search.text.trim().toLowerCase()
   readonly property var matches: {
     if (!stats)
       return []
-    return stats.top.filter(function(program) {
+    const found = stats.top.filter(function(program) {
       return program.name.toLowerCase().includes(query)
     })
+    // The sample comes largest first by memory, which also breaks CPU ties.
+    if (sortBy === "cpu")
+      found.sort(function(a, b) { return b.cpu - a.cpu || b.kib - a.kib })
+    return found
   }
 
   onQueryChanged: {
     confirming = ""
     list.positionViewAtBeginning()
   }
+  onSortByChanged: list.positionViewAtBeginning()
   onPopupOpenChanged: {
     fresh = false
     confirming = ""
@@ -58,6 +69,33 @@ BarWidget {
     if (kib >= 1048576)
       return gib(kib) + " GiB"
     return Commons.I18n.formatNumber(Math.round(kib / 1024)) + " MiB"
+  }
+
+  // One decimal: most programs use well under 1% of the machine.
+  function percent(fraction) {
+    return Commons.I18n.formatNumber(fraction * 100, 1) + "%"
+  }
+
+  // A column name that sorts the list by `key`, marked while it does.
+  component SortHeader: CardText {
+    id: header
+    required property string key
+    readonly property bool active: root.sortBy === key
+
+    anchors.verticalCenter: parent.verticalCenter
+    horizontalAlignment: Text.AlignRight
+    text: strings.t(key) + (active ? " ↓" : "")
+    font.pixelSize: Style.font.caption
+    font.bold: active
+    color: active || headerMouse.containsMouse ? Commons.Color.popups.text : Commons.Color.muted
+
+    MouseArea {
+      id: headerMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: root.sortBy = header.key
+    }
   }
 
   Commons.Translations {
@@ -173,10 +211,6 @@ BarWidget {
 
       PanelSeparator { width: parent.width }
 
-      CardText {
-        text: strings.t("top")
-        opacity: 0.7
-      }
       TextField {
         id: search
         width: parent.width
@@ -190,18 +224,43 @@ BarWidget {
             root.close()
         }
       }
+      // Column names, lined up with ProgramRow's. Memory and CPU sort the list.
+      Item {
+        width: parent.width
+        height: programHeader.implicitHeight
+
+        CardText {
+          id: programHeader
+          anchors.left: parent.left
+          text: strings.t("program")
+          font.pixelSize: Style.font.caption
+          color: Commons.Color.muted
+        }
+        SortHeader {
+          anchors.right: cpuHeader.left
+          width: root.memoryWidth
+          key: "memory"
+        }
+        SortHeader {
+          id: cpuHeader
+          anchors.right: parent.right
+          anchors.rightMargin: root.actionWidth + Style.space(8)
+          width: root.cpuWidth
+          key: "cpu"
+        }
+      }
       CardText {
         visible: root.stats !== null && root.matches.length === 0
         text: strings.t("none")
         opacity: 0.7
       }
-      // Every match, largest first. Until the first sample, placeholders so the
-      // card keeps its size when it lands.
+      // Every match, largest first by `sortBy`. Until the first sample,
+      // placeholders so the card keeps its size when it lands.
       ListView {
         id: list
         width: parent.width + popup.padding
         height: Math.min(contentHeight, Style.space(360))
-        spacing: Style.space(12)
+        spacing: Style.space(4)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         interactive: contentHeight > height
@@ -222,8 +281,11 @@ BarWidget {
           width: column.width
           program: root.matches[index] || null
           translations: strings
-          value: program ? root.size(program.kib) : ""
-          fraction: program ? program.kib / root.stats.total : 0
+          memory: program ? root.size(program.kib) : ""
+          cpu: program ? root.percent(program.cpu) : ""
+          memoryWidth: root.memoryWidth
+          cpuWidth: root.cpuWidth
+          actionWidth: root.actionWidth
           fresh: root.fresh
           confirming: program !== null && root.confirming === program.name
           onCloseRequested: root.confirming = program.name

@@ -91,6 +91,12 @@ pub fn getTotalCpuUsage(now: CpuMap, before: CpuMap) f64 {
     return now.get(TOTAL).?.busySince(before.get(TOTAL).?);
 }
 
+/// Ticks of all the CPUs together since `before`, busy or not: what per-process
+/// times are a fraction of.
+pub fn getElapsedTicks(now: CpuMap, before: CpuMap) u64 {
+    return now.get(TOTAL).?.total -| before.get(TOTAL).?.total;
+}
+
 /// Compares each CPU with itself in `before`. One that has just come online
 /// isn't there, so it is left out until the next sample.
 pub fn getUsageByCpu(arena: Allocator, now: CpuMap, before: CpuMap) ![]const CpuUsage {
@@ -117,6 +123,7 @@ test "cpu use between two samples" {
     try std.testing.expectApproxEqAbs(0.3, now.busySince(before), 1e-9);
     try std.testing.expectEqual(0, now.busySince(now));
     try std.testing.expectApproxEqAbs(0.3, getTotalCpuUsage(now_map, before_map), 1e-9);
+    try std.testing.expectEqual(100, getElapsedTicks(now_map, before_map));
 }
 
 test "use of each cpu, matched by name" {

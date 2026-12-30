@@ -3,9 +3,9 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// A program's memory and its close button, which asks before closing.
-// The button stays muted until hovered, and a program that can't be closed
-// shows a lock instead.
+// A program's columns (name, memory and CPU) and its close button, which asks
+// before closing. The button stays muted until hovered, and a program that
+// can't be closed shows a lock instead.
 // It only reports the clicks: the card decides what to do with them.
 Item {
   id: row
@@ -13,8 +13,12 @@ Item {
   // Null paints a placeholder.
   required property var program
   required property var translations
-  property string value: ""
-  property real fraction: 0
+  property string memory: ""
+  property string cpu: ""
+  // Column widths, shared with the card's header so they line up.
+  required property real memoryWidth
+  required property real cpuWidth
+  required property real actionWidth
   // Whether the sample is recent enough to trust its pids.
   property bool fresh: false
   // Whether this program is waiting for confirmation.
@@ -27,15 +31,15 @@ Item {
   signal canceled()
   signal confirmed()
 
-  height: Math.max(meter.implicitHeight, closeButton.height)
+  height: Math.max(name.implicitHeight, row.actionWidth)
 
-  Meter {
-    id: meter
+  CardText {
+    id: name
     anchors.left: parent.left
-    anchors.right: row.asking ? confirmButton.left : closeButton.left
-    anchors.rightMargin: Style.space(8)
     anchors.verticalCenter: parent.verticalCenter
-    label: {
+    width: Math.min(implicitWidth, (row.asking ? confirmButton.x : memoryColumn.x) - extra.width - Style.space(8))
+    elide: Text.ElideRight
+    text: {
       if (!row.program)
         return "–"
       if (!row.asking)
@@ -45,14 +49,42 @@ Item {
       const suffix = count > 1 ? " (" + count + ")" : ""
       return row.translations.t("confirm").arg(row.program.name + suffix)
     }
-    detail: row.program && !row.asking && row.program.processes > 1 ? "(" + row.program.processes + ")" : ""
-    value: row.asking ? "" : row.value
-    fraction: row.fraction
+  }
+  // How many processes the program groups. Never cut.
+  CardText {
+    id: extra
+    anchors.left: name.right
+    anchors.verticalCenter: parent.verticalCenter
+    width: text ? implicitWidth + Style.space(4) : 0
+    horizontalAlignment: Text.AlignRight
+    visible: text !== ""
+    text: row.program && !row.asking && row.program.processes > 1 ? "(" + row.program.processes + ")" : ""
+    color: Commons.Color.muted
+  }
+  CardText {
+    id: memoryColumn
+    anchors.right: cpuColumn.left
+    anchors.verticalCenter: parent.verticalCenter
+    width: row.memoryWidth
+    horizontalAlignment: Text.AlignRight
+    visible: !row.asking
+    text: row.memory
+  }
+  CardText {
+    id: cpuColumn
+    anchors.right: closeButton.left
+    anchors.rightMargin: Style.space(8)
+    anchors.verticalCenter: parent.verticalCenter
+    width: row.cpuWidth
+    horizontalAlignment: Text.AlignRight
+    visible: !row.asking
+    text: row.cpu
   }
   PanelActionButton {
     id: confirmButton
     anchors.right: closeButton.left
     anchors.verticalCenter: parent.verticalCenter
+    size: row.actionWidth
     visible: row.asking
     iconText: "󰄬"
     tooltipText: row.translations.t("close")
@@ -60,13 +92,15 @@ Item {
     hoverColor: Commons.Color.urgent
     onClicked: row.confirmed()
   }
-  // Placeholders and stale samples keep its space empty, so nothing shifts.
+  // Shown dimmed until a fresh sample says whether it can close the program,
+  // so the row doesn't change when the sample lands.
   // While asking, this cancels: a double click must not close anything.
   PanelActionButton {
     id: closeButton
     anchors.right: parent.right
     anchors.verticalCenter: parent.verticalCenter
-    visible: row.closable
+    size: row.actionWidth
+    visible: !row.blocked
     enabled: row.closable
     iconText: row.asking ? "󰅖" : "󰅙"
     tooltipText: row.translations.t(row.asking ? "cancel" : "close")

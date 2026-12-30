@@ -1,4 +1,4 @@
-//! Per-program memory use, from /proc/<pid>.
+//! Per-program memory and CPU use, from /proc/<pid>.
 const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
@@ -25,6 +25,9 @@ pub const Program = struct {
     pids: []const u32,
     /// Every process counted in `kib`, helpers included.
     processes: u32,
+    /// Busy fraction of the whole machine since the previous sample, 0 to 1,
+    /// like the total in /proc/stat.
+    cpu: f64,
 
     fn moreMemory(_: void, a: Program, b: Program) bool {
         return a.kib > b.kib;
@@ -37,13 +40,46 @@ const Process = struct {
     /// Null when the process belongs to another user.
     exe: ?[]const u8,
     kib: u64,
+    time: ProcessTime = .{},
 };
 
-const ProcessMap = std.AutoHashMapUnmanaged(u32, Process);
+/// CPU time a process has used since it started, in clock ticks.
+const ProcessTime = struct {
+    /// When it started, so a reused pid isn't taken for the same process.
+    start: u64 = 0,
+    /// User plus system time.
+    ticks: u64 = 0,
 
-/// Every program with memory of its own, largest first. Allocates freely from
-/// `arena`, which the caller is expected to reset.
-pub fn getPrograms(arena: Allocator, io: Io) ![]const Program {
+    /// Fraction of `elapsed` ticks, from 0 to 1, spent since `before`: the same
+    /// pid in the previous sample. A process that is new, or whose pid was
+    /// reused, counts as 0.
+    fn busySince(now: ProcessTime, before: ?ProcessTime, elapsed: u64) f64 {
+        const previous = before orelse return 0;
+        if (previous.start != now.start or elapsed == 0) return 0;
+        const ticks = @min(now.ticks -| previous.ticks, elapsed);
+        return @as(f64, @floatFromInt(ticks)) / @as(f64, @floatFromInt(elapsed));
+    }
+};
+
+pub const ProcessMap = std.AutoHashMapUnmanaged(u32, Process);
+
+pub const Sample = struct {
+    /// Largest first.
+    programs: []const Program,
+    /// Every process read, to compare CPU times with in the next sample.
+    processes: ProcessMap,
+};
+
+/// Every program with memory of its own, largest first. Its CPU use is
+/// measured against `before`, the previous sample's processes, `elapsed` total
+/// CPU ticks ago. Allocates freely from `arena`, which the caller is expected to
+/// reset, but not before the next sample has been compared with this one.
+pub fn getPrograms(
+    arena: Allocator,
+    io: Io,
+    before: *const ProcessMap,
+    elapsed: u64,
+) !Sample {
     var proc = try Io.Dir.cwd().openDir(io, "/proc", .{ .iterate = true });
     defer proc.close(io);
 
@@ -57,7 +93,10 @@ pub fn getPrograms(arena: Allocator, io: Io) ![]const Program {
         const process = try readProcess(arena, io, proc, pid) orelse continue;
         try processes.put(arena, pid, process);
     }
-    return groupByProgram(arena, &processes);
+    return .{
+        .programs = try groupByProgram(arena, &processes, before, elapsed),
+        .processes = processes,
+    };
 }
 
 /// Null when the process has exited, or has no memory of its own (kernel threads).
@@ -88,6 +127,14 @@ fn readProcess(
     const kib = readPss(io, proc, pid) orelse utils.kibField(status, "VmRSS") orelse return null;
     if (kib == 0) return null;
 
+    var stat_buffer: [1024]u8 = undefined;
+    const process_stat = proc.readFile(
+        io,
+        procPath(&path_buffer, pid, "stat"),
+        &stat_buffer,
+    ) catch return null;
+    const time = parseProcessTime(process_stat) orelse return null;
+
     var exe_buffer: [Io.Dir.max_path_bytes]u8 = undefined;
     const exe: ?[]const u8 = if (proc.readLink(io, procPath(
         &path_buffer,
@@ -112,7 +159,31 @@ fn readProcess(
         .ppid = ppid,
         .exe = exe,
         .kib = kib,
+        .time = time,
     };
+}
+
+/// Parses /proc/<pid>/stat. The name, in parentheses, may itself hold spaces
+/// and ')', so fields are counted from the last ')'.
+fn parseProcessTime(stat: []const u8) ?ProcessTime {
+    const name_end = std.mem.findScalarLast(u8, stat, ')') orelse return null;
+    var fields = std.mem.tokenizeScalar(u8, stat[name_end + 1 ..], ' ');
+    var time: ProcessTime = .{};
+    // Numbered as in proc(5): the state, right after the name, is field 3.
+    var number: usize = 3;
+    while (fields.next()) |value| : (number += 1) {
+        switch (number) {
+            // utime and stime.
+            14, 15 => time.ticks += std.fmt.parseInt(u64, value, 10) catch return null,
+            // starttime.
+            22 => {
+                time.start = std.fmt.parseInt(u64, value, 10) catch return null;
+                return time;
+            },
+            else => {},
+        }
+    }
+    return null;
 }
 
 fn procPath(
@@ -186,17 +257,27 @@ fn printableName(
 fn groupByProgram(
     arena: Allocator,
     processes: *const ProcessMap,
+    before: *const ProcessMap,
+    elapsed: u64,
 ) Allocator.Error![]const Program {
-    const Total = struct { kib: u64 = 0, processes: u32 = 0, pids: std.ArrayList(u32) = .empty };
+    const Total = struct {
+        kib: u64 = 0,
+        cpu: f64 = 0,
+        processes: u32 = 0,
+        pids: std.ArrayList(u32) = .empty,
+    };
     var totals: std.StringHashMapUnmanaged(Total) = .empty;
     var all = processes.iterator();
-    // Group processes by program: add up their memory and collect the pids that
-    // close it. Only main processes are collected, as helpers go with them.
+    // Group processes by program: add up their memory and CPU, and collect the
+    // pids that close it. Only main processes are collected, as helpers go with
+    // them.
     while (all.next()) |entry| {
         const process = entry.value_ptr.*;
         const name = programName(processes, process);
         const total = try totals.getOrPutValue(arena, name, .{});
         total.value_ptr.kib += process.kib;
+        const previous = if (before.get(entry.key_ptr.*)) |p| p.time else null;
+        total.value_ptr.cpu += process.time.busySince(previous, elapsed);
         total.value_ptr.processes += 1;
 
         // Without an exe it is another user's process, which we can't signal.
@@ -216,6 +297,7 @@ fn groupByProgram(
             .kib = total.value_ptr.kib,
             .pids = total.value_ptr.pids.items,
             .processes = total.value_ptr.processes,
+            .cpu = total.value_ptr.cpu,
         });
     }
     std.mem.sort(Program, programs.items, {}, Program.moreMemory);
@@ -289,7 +371,7 @@ test "helpers count towards their parent's program" {
         .kib = 30,
     });
 
-    const top = try groupByProgram(arena, &processes);
+    const top = try groupByProgram(arena, &processes, &.empty, 0);
     try std.testing.expectEqual(4, top.len);
     try std.testing.expectEqualStrings("firefox", top[0].name);
     try std.testing.expectEqual(300, top[0].kib);
@@ -315,7 +397,7 @@ test "only the main processes of closable programs are listed" {
     try processes.put(arena, 30, .{ .name = "dockerd", .ppid = 1, .exe = null, .kib = 300 });
     try processes.put(arena, 40, .{ .name = "Hyprland", .ppid = 1, .exe = "/Hyprland", .kib = 50 });
 
-    const top = try groupByProgram(arena, &processes);
+    const top = try groupByProgram(arena, &processes, &.empty, 0);
     try std.testing.expectEqual(4, top.len);
     try std.testing.expectEqualStrings("firefox", top[0].name);
     try std.testing.expectEqualSlices(u32, &.{10}, top[0].pids);
@@ -327,6 +409,58 @@ test "only the main processes of closable programs are listed" {
     try std.testing.expectEqual(0, top[2].pids.len);
     try std.testing.expectEqualStrings("Hyprland", top[3].name);
     try std.testing.expectEqual(0, top[3].pids.len);
+}
+
+test "cpu time is parsed from after the name" {
+    // Fields 14, 15 and 22 are utime, stime and starttime.
+    const stat = "333005 (cat) R 333003 333003 333003 0 -1 4194304 95 0 0 0 7 3 0 0 20 0 1 0 27929618 6389760 512\n";
+    try std.testing.expectEqual(ProcessTime{ .start = 27929618, .ticks = 10 }, parseProcessTime(stat));
+    // Names may hold spaces, parentheses and numbers.
+    const odd = "42 (a) 1 2 (x) R 1 1 1 0 -1 0 0 0 0 0 5 6 0 0 20 0 1 0 99 0 0\n";
+    try std.testing.expectEqual(ProcessTime{ .start = 99, .ticks = 11 }, parseProcessTime(odd));
+    // Cut short, or not numbers.
+    try std.testing.expectEqual(null, parseProcessTime(""));
+    try std.testing.expectEqual(null, parseProcessTime("1 (cat) R 1 1 1 0 -1 0 0 0 0 0 7 3"));
+    try std.testing.expectEqual(null, parseProcessTime("1 (cat) R 1 1 1 0 -1 0 0 0 0 0 x 3 0 0 20 0 1 0 5 0"));
+}
+
+test "cpu use compares each pid with the same process before" {
+    const before: ProcessTime = .{ .start = 100, .ticks = 50 };
+    try std.testing.expectApproxEqAbs(0.25, ProcessTime.busySince(.{ .start = 100, .ticks = 150 }, before, 400), 1e-9);
+    // New this sample.
+    try std.testing.expectEqual(0, ProcessTime.busySince(.{ .start = 100, .ticks = 150 }, null, 400));
+    // The pid was reused by a process that started later.
+    try std.testing.expectEqual(0, ProcessTime.busySince(.{ .start = 300, .ticks = 150 }, before, 400));
+    // Never past the whole machine, nor below 0.
+    try std.testing.expectEqual(1, ProcessTime.busySince(.{ .start = 100, .ticks = 900 }, before, 400));
+    try std.testing.expectEqual(0, ProcessTime.busySince(.{ .start = 100, .ticks = 10 }, before, 400));
+    try std.testing.expectEqual(0, ProcessTime.busySince(.{ .start = 100, .ticks = 150 }, before, 0));
+}
+
+test "a program's cpu use adds up its processes" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var before: ProcessMap = .empty;
+    try before.put(arena, 10, .{ .name = "firefox", .ppid = 1, .exe = "/firefox", .kib = 1, .time = .{ .start = 5, .ticks = 100 } });
+    try before.put(arena, 11, .{ .name = "Web Content", .ppid = 10, .exe = "/firefox", .kib = 1, .time = .{ .start = 6, .ticks = 100 } });
+    try before.put(arena, 20, .{ .name = "bash", .ppid = 1, .exe = "/bash", .kib = 1, .time = .{ .start = 7, .ticks = 0 } });
+
+    var now: ProcessMap = .empty;
+    try now.put(arena, 10, .{ .name = "firefox", .ppid = 1, .exe = "/firefox", .kib = 1, .time = .{ .start = 5, .ticks = 200 } });
+    try now.put(arena, 11, .{ .name = "Web Content", .ppid = 10, .exe = "/firefox", .kib = 1, .time = .{ .start = 6, .ticks = 300 } });
+    // Started since: counts as 0 until the next sample.
+    try now.put(arena, 12, .{ .name = "Web Content", .ppid = 10, .exe = "/firefox", .kib = 1, .time = .{ .start = 9, .ticks = 50 } });
+    // Pid 20 now belongs to another program.
+    try now.put(arena, 20, .{ .name = "foot", .ppid = 1, .exe = "/foot", .kib = 2, .time = .{ .start = 8, .ticks = 400 } });
+
+    const top = try groupByProgram(arena, &now, &before, 1000);
+    try std.testing.expectEqual(2, top.len);
+    try std.testing.expectEqualStrings("firefox", top[0].name);
+    try std.testing.expectApproxEqAbs(0.3, top[0].cpu, 1e-9);
+    try std.testing.expectEqualStrings("foot", top[1].name);
+    try std.testing.expectEqual(0, top[1].cpu);
 }
 
 test "cut names are completed from the executable or the command line" {
