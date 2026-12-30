@@ -14,5 +14,7 @@
   "close": "Cerrar",
   "confirm": "¿Cerrar %1?",
   "cancel": "Cancelar",
-  "blocked": "No se puede cerrar desde aquí"
+  "blocked": "No se puede cerrar desde aquí",
+  "forceClose": "Forzar cierre",
+  "confirmForce": "¿Forzar el cierre de %1? Se perderá lo no guardado"
 }

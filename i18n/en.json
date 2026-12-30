@@ -14,5 +14,7 @@
   "close": "Close",
   "confirm": "Close %1?",
   "cancel": "Cancel",
-  "blocked": "Can't be closed from here"
+  "blocked": "Can't be closed from here",
+  "forceClose": "Force close",
+  "confirmForce": "Force close %1? Unsaved work will be lost"
 }
