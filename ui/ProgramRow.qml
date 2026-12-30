@@ -4,6 +4,8 @@ import qs.Commons as Commons
 import qs.Ui
 
 // A program's memory and its close button, which asks before closing.
+// The button stays muted until hovered, and a program that can't be closed
+// shows a lock instead.
 // It only reports the clicks: the card decides what to do with them.
 Item {
   id: row
@@ -19,6 +21,7 @@ Item {
   property bool confirming: false
   readonly property bool closable: fresh && program !== null && program.pids.length > 0
   readonly property bool asking: closable && confirming
+  readonly property bool blocked: fresh && program !== null && !closable
 
   signal closeRequested()
   signal canceled()
@@ -56,17 +59,18 @@ Item {
     hoverColor: Commons.Color.urgent
     onClicked: row.confirmed()
   }
-  // Always painted, but dimmed and blocked unless a fresh sample allows closing.
+  // Placeholders and stale samples keep its space empty, so nothing shifts.
   // While asking, this cancels: a double click must not close anything.
   PanelActionButton {
     id: closeButton
     anchors.right: parent.right
     anchors.verticalCenter: parent.verticalCenter
+    visible: row.closable
     enabled: row.closable
     iconText: row.asking ? "󰅖" : "󰅙"
     tooltipText: row.translations.t(row.asking ? "cancel" : "close")
-    foreground: row.asking ? Commons.Color.popups.text : Commons.Color.urgent
-    hoverColor: foreground
+    foreground: row.asking ? Commons.Color.popups.text : Commons.Color.muted
+    hoverColor: row.asking ? foreground : Commons.Color.urgent
     onClicked: {
       if (row.asking)
         row.canceled()
@@ -74,11 +78,17 @@ Item {
         row.closeRequested()
     }
   }
-  // The disabled button ignores the mouse, so its tooltip lives in an item on top.
+  // In the close button's place, for programs that can't be closed.
   Item {
     anchors.fill: closeButton
-    visible: row.fresh && row.program !== null && !row.closable
+    visible: row.blocked
     HoverHandler { id: blockedHover }
+    CardText {
+      anchors.centerIn: parent
+      text: "󰌾"
+      color: Commons.Color.muted
+      font.pixelSize: Style.font.icon
+    }
     PanelToolTip {
       visible: blockedHover.hovered
       text: row.translations.t("blocked")
