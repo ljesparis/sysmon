@@ -47,7 +47,7 @@ zig build run                       # Ctrl+C to quit
 zig build run | head -1 | jq        # a single sample
 ```
 
-`cpu`, each `busy` in `cpus` and each program's `cpu` in `top` go from 0 to 1, `pids` are the processes the ✕ closes, `processes` how many the program groups, `cpu_temp` is in °C (`null` without a known sensor); everything else is KiB, and `used + cache + free` adds up to `total`.
+A sample has three parts: `cpu`, `memory` and `programs`. `cpu.total`, each `busy` in `cpu.cpus` and each program's `cpu` go from 0 to 1, `pids` are the processes the ✕ closes, `processes` how many the program groups, `cpu.temp` is in °C (`null` without a known sensor); everything else is KiB, and in `memory` `used + cache + free` adds up to `total`.
 
 ### 3. The QML, without installing
 
