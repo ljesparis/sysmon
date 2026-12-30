@@ -29,6 +29,7 @@ pub fn build(b: *std.Build) void {
         "ui/CardText.qml",
         "ui/CpuSection.qml",
         "ui/Meter.qml",
+        "ui/ProgramDetails.qml",
         "ui/ProgramRow.qml",
         "i18n/en.json",
         "i18n/es.json",

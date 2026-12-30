@@ -43,10 +43,14 @@ pub fn main(init: std.process.Init) !void {
     var current: usize = 0;
 
     const sensor = sysmon.TemperatureSensor.find(io);
+    // Lives as long as the process, unlike the per-sample arenas.
+    var users_arena: std.heap.ArenaAllocator = .init(init.gpa);
+    defer users_arena.deinit();
+    const users = try sysmon.Users.read(users_arena.allocator(), io);
 
     // A first reading, so the first sample already has CPU use to show.
     var before = try sysmon.CpuTimes.read(arenas[current].allocator(), io);
-    var before_programs = try sysmon.getPrograms(arenas[current].allocator(), io, &.empty, 0);
+    var before_programs = try sysmon.getPrograms(arenas[current].allocator(), io, &users, &.empty, 0);
     try io.sleep(.fromMilliseconds(250), .awake);
     while (true) {
         current = 1 - current;
@@ -57,6 +61,7 @@ pub fn main(init: std.process.Init) !void {
         const programs = try sysmon.getPrograms(
             arena,
             io,
+            &users,
             &before_programs.processes,
             sysmon.getElapsedTicks(now, before),
         );

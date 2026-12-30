@@ -5,6 +5,7 @@ const loadavg = @import("loadavg.zig");
 const memory = @import("memory.zig");
 const process = @import("process.zig");
 const temperature = @import("temperature.zig");
+const users = @import("users.zig");
 
 pub const CpuTimes = cpu.CpuTimes;
 pub const CpuUsage = cpu.CpuUsage;
@@ -16,6 +17,7 @@ pub const Memory = memory.Memory;
 pub const Program = process.Program;
 pub const getPrograms = process.getPrograms;
 pub const TemperatureSensor = temperature.Sensor;
+pub const Users = users.Users;
 
 // Tests only run in files referenced from a test block here.
 test {
@@ -24,5 +26,6 @@ test {
     _ = memory;
     _ = process;
     _ = temperature;
+    _ = users;
     _ = @import("utils.zig");
 }
