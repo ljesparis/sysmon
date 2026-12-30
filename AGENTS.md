@@ -50,6 +50,7 @@ omarchy restart shell                    # load changed QML; reloadPlugins keeps
 3. **`/proc` is not a snapshot**
    - Processes vanish mid-read and pids get reused. Per-process read errors skip that process, and walks up the parent chain must be bounded.
    - Process names are arbitrary bytes: make them valid UTF-8 before they reach the JSON.
+   - The kernel cuts `Name` to 15 bytes. `fullName` in `src/process.zig` completes a cut name from the executable or a command line argument whose file name begins with it; `SESSION_PROGRAMS` uses the complete names.
 
 4. **Memory is counted per program, not per process**
    - PSS, so shared pages aren't counted repeatedly; RSS only for other users' processes, whose PSS is unreadable.
