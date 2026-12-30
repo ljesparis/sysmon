@@ -3,7 +3,7 @@ import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
 
-// Total CPU use and, expanded, each CPU.
+// Total CPU use, the load average and, expanded, each CPU.
 Column {
   id: section
 
@@ -43,6 +43,28 @@ Column {
     PanelToolTip {
       visible: mouse.containsMouse
       text: section.translations.t(section.expanded ? "hideCpus" : "showCpus")
+    }
+  }
+  // Load average over 1, 5 and 15 minutes, next to the number of CPUs it compares with.
+  CardText {
+    width: parent.width
+    elide: Text.ElideRight
+    font.pixelSize: Style.font.caption
+    color: Commons.Color.muted
+    text: {
+      if (!section.cpu)
+        return section.translations.t("loadavg").arg("–").arg("–").arg("–").arg("–")
+      const l = section.cpu.loadavg
+      return section.translations.t("loadavg")
+        .arg(Commons.I18n.formatNumber(l[0], 2))
+        .arg(Commons.I18n.formatNumber(l[1], 2))
+        .arg(Commons.I18n.formatNumber(l[2], 2))
+        .arg(Commons.I18n.formatNumber(section.cpu.cpus.length))
+    }
+    HoverHandler { id: loadavgHover }
+    PanelToolTip {
+      visible: loadavgHover.hovered
+      text: section.translations.t("loadavgHint")
     }
   }
   // Scrolls past a certain height, so many CPUs don't push the programs off the card.
