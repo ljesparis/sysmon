@@ -9,9 +9,11 @@ const Stats = struct {
     cpu: f64,
     /// The same for each CPU, in the kernel's order.
     cpus: []const sysmon.CpuUsage,
-    /// Memory, in KiB.
+    /// Memory, in KiB. used + cache + free == total; see sysmon.Memory.
     total: u64,
     used: u64,
+    cache: u64,
+    free: u64,
     /// Largest first.
     top: []const sysmon.Program,
 };
@@ -51,6 +53,8 @@ pub fn main(init: std.process.Init) !void {
             .cpus = try sysmon.getUsageByCpu(arena, now, before),
             .total = memory.total,
             .used = memory.used,
+            .cache = memory.cache,
+            .free = memory.free,
             .top = top,
         }) catch |err| {
             // Whoever was reading has gone, so there is nothing left to do.
