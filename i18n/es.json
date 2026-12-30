@@ -16,5 +16,14 @@
   "close": "Cerrar",
   "confirm": "¿Cerrar %1?",
   "cancel": "Cancelar",
-  "blocked": "No se puede cerrar desde aquí"
+  "blocked": "No se puede cerrar desde aquí",
+  "more": "Mostrar %1 más (quedan %2)",
+  "stateRunning": "En ejecución",
+  "stateSleeping": "Dormido",
+  "stateWaiting": "Esperando E/S",
+  "stateZombie": "Zombi",
+  "stateStopped": "Detenido",
+  "stateTraced": "En depuración",
+  "stateIdle": "Inactivo",
+  "stateDead": "Terminado"
 }

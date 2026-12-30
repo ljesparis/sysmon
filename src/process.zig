@@ -3,9 +3,20 @@ const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const utils = @import("utils.zig");
+const Users = @import("users.zig").Users;
 
 /// The kernel cuts `Name` in /proc/<pid>/status to this many bytes.
 const MAX_NAME_LEN = 15;
+
+/// Command lines are cut to this many bytes, so helpers with long arguments
+/// (browsers, Electron) don't bloat every sample.
+const MAX_COMMAND_LEN = 256;
+
+/// Clock ticks per second in /proc/<pid>/stat. Fixed at 100 on every Linux
+/// architecture userspace sees, whatever the kernel's internal HZ.
+const USER_HZ = 100;
+
+const UPTIME = "/proc/uptime";
 
 /// Closing any of these takes down the bar or the whole session.
 const SESSION_PROGRAMS = [_][]const u8{
@@ -28,8 +39,29 @@ pub const Program = struct {
     /// Busy fraction of the whole machine since the previous sample, 0 to 1,
     /// like the total in /proc/stat.
     cpu: f64,
+    /// Each of its `processes`, largest first by memory.
+    details: []const Detail,
 
     fn moreMemory(_: void, a: Program, b: Program) bool {
+        return a.kib > b.kib;
+    }
+};
+
+/// One process of a program, for the card's expanded row.
+pub const Detail = struct {
+    pid: u32,
+    /// Name of the real user, or its uid when it has none.
+    user: []const u8,
+    /// The letter in /proc/<pid>/stat: R running, S sleeping, D waiting on I/O…
+    state: []const u8,
+    /// Arguments separated by spaces, cut to MAX_COMMAND_LEN bytes. Empty when
+    /// the process has cleared it.
+    command: []const u8,
+    /// Seconds since it started.
+    age: u64,
+    kib: u64,
+
+    fn moreMemory(_: void, a: Detail, b: Detail) bool {
         return a.kib > b.kib;
     }
 };
@@ -41,6 +73,10 @@ const Process = struct {
     exe: ?[]const u8,
     kib: u64,
     time: ProcessTime = .{},
+    user: []const u8 = "",
+    state: u8 = 'S',
+    command: []const u8 = "",
+    age: u64 = 0,
 };
 
 /// CPU time a process has used since it started, in clock ticks.
@@ -77,9 +113,13 @@ pub const Sample = struct {
 pub fn getPrograms(
     arena: Allocator,
     io: Io,
+    users: *const Users,
     before: *const ProcessMap,
     elapsed: u64,
 ) !Sample {
+    var uptime_buffer: [128]u8 = undefined;
+    const uptime = try parseUptime(try Io.Dir.cwd().readFile(io, UPTIME, &uptime_buffer));
+
     var proc = try Io.Dir.cwd().openDir(io, "/proc", .{ .iterate = true });
     defer proc.close(io);
 
@@ -90,7 +130,8 @@ pub fn getPrograms(
     // be read, are skipped.
     while (try entries.next(io)) |entry| {
         const pid = std.fmt.parseInt(u32, entry.name, 10) catch continue;
-        const process = try readProcess(arena, io, proc, pid) orelse continue;
+        var process = try readProcess(arena, io, proc, pid, users) orelse continue;
+        process.age = (uptime -| process.time.start) / USER_HZ;
         try processes.put(arena, pid, process);
     }
     return .{
@@ -105,6 +146,7 @@ fn readProcess(
     io: Io,
     proc: Io.Dir,
     pid: u32,
+    users: *const Users,
 ) Allocator.Error!?Process {
     var path_buffer: [32]u8 = undefined;
     var status_buffer: [8192]u8 = undefined;
@@ -120,6 +162,13 @@ fn readProcess(
         utils.field(status, "PPid") orelse return null,
         10,
     ) catch return null;
+    // Uid: real, effective, saved and filesystem; the real one owns it.
+    const uids = utils.field(status, "Uid") orelse return null;
+    const uid = std.fmt.parseInt(
+        u32,
+        uids[0 .. std.mem.findAny(u8, uids, " \t") orelse uids.len],
+        10,
+    ) catch return null;
 
     // PSS splits shared pages between processes, so summing a browser's many
     // processes doesn't count them repeatedly. Other users' processes only
@@ -133,7 +182,7 @@ fn readProcess(
         procPath(&path_buffer, pid, "stat"),
         &stat_buffer,
     ) catch return null;
-    const time = parseProcessTime(process_stat) orelse return null;
+    const stat = parseProcessStat(process_stat) orelse return null;
 
     var exe_buffer: [Io.Dir.max_path_bytes]u8 = undefined;
     const exe: ?[]const u8 = if (proc.readLink(io, procPath(
@@ -145,45 +194,82 @@ fn readProcess(
     else |_|
         null;
 
-    // Only a cut name needs the command line, which other users' processes
-    // also expose.
+    // Other users' processes also expose their command line.
     var cmdline_buffer: [1024]u8 = undefined;
-    const cmdline: ?[]const u8 = if (name.len >= MAX_NAME_LEN) proc.readFile(
+    const cmdline: ?[]const u8 = proc.readFile(
         io,
         procPath(&path_buffer, pid, "cmdline"),
         &cmdline_buffer,
-    ) catch null else null;
+    ) catch null;
 
     return .{
         .name = try printableName(arena, getFullProgramName(name, exe, cmdline)),
         .ppid = ppid,
         .exe = exe,
         .kib = kib,
-        .time = time,
+        .time = stat.time,
+        .user = try users.name(arena, uid),
+        .state = stat.state,
+        .command = try printableCommand(arena, cmdline orelse ""),
     };
 }
 
+const ProcessStat = struct {
+    state: u8,
+    time: ProcessTime,
+};
+
 /// Parses /proc/<pid>/stat. The name, in parentheses, may itself hold spaces
 /// and ')', so fields are counted from the last ')'.
-fn parseProcessTime(stat: []const u8) ?ProcessTime {
+fn parseProcessStat(stat: []const u8) ?ProcessStat {
     const name_end = std.mem.findScalarLast(u8, stat, ')') orelse return null;
     var fields = std.mem.tokenizeScalar(u8, stat[name_end + 1 ..], ' ');
-    var time: ProcessTime = .{};
+    var result: ProcessStat = .{ .state = 0, .time = .{} };
     // Numbered as in proc(5): the state, right after the name, is field 3.
     var number: usize = 3;
     while (fields.next()) |value| : (number += 1) {
         switch (number) {
+            3 => {
+                if (value.len != 1 or !std.ascii.isAlphabetic(value[0])) return null;
+                result.state = value[0];
+            },
             // utime and stime.
-            14, 15 => time.ticks += std.fmt.parseInt(u64, value, 10) catch return null,
+            14, 15 => result.time.ticks += std.fmt.parseInt(u64, value, 10) catch return null,
             // starttime.
             22 => {
-                time.start = std.fmt.parseInt(u64, value, 10) catch return null;
-                return time;
+                result.time.start = std.fmt.parseInt(u64, value, 10) catch return null;
+                return result;
             },
             else => {},
         }
     }
     return null;
+}
+
+/// Clock ticks since boot, from the first field of /proc/uptime.
+fn parseUptime(uptime: []const u8) !u64 {
+    const text = uptime[0 .. std.mem.findAny(u8, uptime, " \n") orelse uptime.len];
+    const seconds = std.fmt.parseFloat(f64, text) catch return error.InvalidUptime;
+    if (!std.math.isFinite(seconds) or seconds < 0) return error.InvalidUptime;
+    return @intFromFloat(seconds * USER_HZ);
+}
+
+/// The arguments in /proc/<pid>/cmdline, separated by NULs, joined with
+/// spaces and cut to MAX_COMMAND_LEN bytes without splitting a character.
+fn printableCommand(
+    arena: Allocator,
+    cmdline: []const u8,
+) Allocator.Error![]const u8 {
+    var end = @min(cmdline.len, MAX_COMMAND_LEN);
+    // Back off continuation bytes (10xxxxxx), so the cut lands on a character.
+    if (end < cmdline.len) {
+        while (end > 0 and cmdline[end] & 0xc0 == 0x80) end -= 1;
+    }
+    const command = try printableName(arena, cmdline[0..end]);
+    for (command) |*byte| {
+        if (byte.* == 0) byte.* = ' ';
+    }
+    return std.mem.trimEnd(u8, command, " ");
 }
 
 fn procPath(
@@ -243,7 +329,7 @@ fn extractName(name: []const u8, path: []const u8) ?[]const u8 {
 fn printableName(
     arena: Allocator,
     name: []const u8,
-) Allocator.Error![]const u8 {
+) Allocator.Error![]u8 {
     const copy = try arena.dupe(u8, name);
     if (!std.unicode.utf8ValidateSlice(copy)) {
         // Replace every non-ASCII byte, which always leaves valid UTF-8.
@@ -265,6 +351,7 @@ fn groupByProgram(
         cpu: f64 = 0,
         processes: u32 = 0,
         pids: std.ArrayList(u32) = .empty,
+        details: std.ArrayList(Detail) = .empty,
     };
     var totals: std.StringHashMapUnmanaged(Total) = .empty;
     var all = processes.iterator();
@@ -279,6 +366,14 @@ fn groupByProgram(
         const previous = if (before.get(entry.key_ptr.*)) |p| p.time else null;
         total.value_ptr.cpu += process.time.busySince(previous, elapsed);
         total.value_ptr.processes += 1;
+        try total.value_ptr.details.append(arena, .{
+            .pid = entry.key_ptr.*,
+            .user = process.user,
+            .state = try arena.dupe(u8, &.{process.state}),
+            .command = process.command,
+            .age = process.age,
+            .kib = process.kib,
+        });
 
         // Without an exe it is another user's process, which we can't signal.
         if (process.exe != null and !isSessionProgram(name) and
@@ -292,12 +387,15 @@ fn groupByProgram(
     var it = totals.iterator();
     // Turn the map into a list, since a map can't be sorted.
     while (it.next()) |total| {
+        const details = total.value_ptr.details.items;
+        std.mem.sort(Detail, details, {}, Detail.moreMemory);
         try programs.append(arena, .{
             .name = total.key_ptr.*,
             .kib = total.value_ptr.kib,
             .pids = total.value_ptr.pids.items,
             .processes = total.value_ptr.processes,
             .cpu = total.value_ptr.cpu,
+            .details = details,
         });
     }
     std.mem.sort(Program, programs.items, {}, Program.moreMemory);
@@ -411,17 +509,70 @@ test "only the main processes of closable programs are listed" {
     try std.testing.expectEqual(0, top[3].pids.len);
 }
 
-test "cpu time is parsed from after the name" {
-    // Fields 14, 15 and 22 are utime, stime and starttime.
+test "state and cpu time are parsed from after the name" {
+    // Field 3 is the state; 14, 15 and 22 are utime, stime and starttime.
     const stat = "333005 (cat) R 333003 333003 333003 0 -1 4194304 95 0 0 0 7 3 0 0 20 0 1 0 27929618 6389760 512\n";
-    try std.testing.expectEqual(ProcessTime{ .start = 27929618, .ticks = 10 }, parseProcessTime(stat));
+    try std.testing.expectEqual(ProcessStat{ .state = 'R', .time = .{ .start = 27929618, .ticks = 10 } }, parseProcessStat(stat));
     // Names may hold spaces, parentheses and numbers.
-    const odd = "42 (a) 1 2 (x) R 1 1 1 0 -1 0 0 0 0 0 5 6 0 0 20 0 1 0 99 0 0\n";
-    try std.testing.expectEqual(ProcessTime{ .start = 99, .ticks = 11 }, parseProcessTime(odd));
-    // Cut short, or not numbers.
-    try std.testing.expectEqual(null, parseProcessTime(""));
-    try std.testing.expectEqual(null, parseProcessTime("1 (cat) R 1 1 1 0 -1 0 0 0 0 0 7 3"));
-    try std.testing.expectEqual(null, parseProcessTime("1 (cat) R 1 1 1 0 -1 0 0 0 0 0 x 3 0 0 20 0 1 0 5 0"));
+    const odd = "42 (a) 1 2 (x) S 1 1 1 0 -1 0 0 0 0 0 5 6 0 0 20 0 1 0 99 0 0\n";
+    try std.testing.expectEqual(ProcessStat{ .state = 'S', .time = .{ .start = 99, .ticks = 11 } }, parseProcessStat(odd));
+    // Cut short, not numbers, or not a state letter.
+    try std.testing.expectEqual(null, parseProcessStat(""));
+    try std.testing.expectEqual(null, parseProcessStat("1 (cat) R 1 1 1 0 -1 0 0 0 0 0 7 3"));
+    try std.testing.expectEqual(null, parseProcessStat("1 (cat) R 1 1 1 0 -1 0 0 0 0 0 x 3 0 0 20 0 1 0 5 0"));
+    try std.testing.expectEqual(null, parseProcessStat("1 (cat) 7 1 1 1 0 -1 0 0 0 0 0 7 3 0 0 20 0 1 0 5 0"));
+}
+
+test "uptime is read in clock ticks" {
+    try std.testing.expectEqual(1234567, try parseUptime("12345.67 54321.00\n"));
+    for ([_][]const u8{ "", "x 1.00\n", "-1.00 1.00\n", "inf 1.00\n" }) |uptime| {
+        try std.testing.expectError(error.InvalidUptime, parseUptime(uptime));
+    }
+}
+
+test "command lines are joined with spaces and cut on a character" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    try std.testing.expectEqualStrings(
+        "/usr/bin/foot --server",
+        try printableCommand(arena, "/usr/bin/foot\x00--server\x00"),
+    );
+    try std.testing.expectEqualStrings("", try printableCommand(arena, ""));
+    // Bytes that aren't UTF-8 are replaced, like names.
+    try std.testing.expectEqualStrings("a?b", try printableCommand(arena, "a\xffb\x00"));
+
+    // "ñ" is two bytes; cutting between them would leave invalid UTF-8.
+    const a: [MAX_COMMAND_LEN]u8 = @splat('a');
+    const long = a[0 .. MAX_COMMAND_LEN - 1] ++ "ññ";
+    try std.testing.expectEqualStrings(a[0 .. MAX_COMMAND_LEN - 1], try printableCommand(arena, long));
+    const fits = a[0 .. MAX_COMMAND_LEN - 2] ++ "ññ";
+    try std.testing.expectEqualStrings(a[0 .. MAX_COMMAND_LEN - 2] ++ "ñ", try printableCommand(arena, fits));
+}
+
+test "a program lists each of its processes, largest first" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var processes: ProcessMap = .empty;
+    try processes.put(arena, 10, .{ .name = "firefox", .ppid = 1, .exe = "/firefox", .kib = 100, .user = "luis", .state = 'S', .command = "/firefox", .age = 60 });
+    try processes.put(arena, 11, .{ .name = "Web Content", .ppid = 10, .exe = "/firefox", .kib = 300, .user = "luis", .state = 'R', .command = "/firefox -contentproc", .age = 30 });
+    try processes.put(arena, 20, .{ .name = "bash", .ppid = 1, .exe = "/bash", .kib = 50 });
+
+    const top = try groupByProgram(arena, &processes, &.empty, 0);
+    try std.testing.expectEqualStrings("firefox", top[0].name);
+    try std.testing.expectEqual(2, top[0].details.len);
+    const first = top[0].details[0];
+    try std.testing.expectEqual(11, first.pid);
+    try std.testing.expectEqualStrings("luis", first.user);
+    try std.testing.expectEqualStrings("R", first.state);
+    try std.testing.expectEqualStrings("/firefox -contentproc", first.command);
+    try std.testing.expectEqual(30, first.age);
+    try std.testing.expectEqual(300, first.kib);
+    try std.testing.expectEqual(10, top[0].details[1].pid);
+    try std.testing.expectEqual(1, top[1].details.len);
 }
 
 test "cpu use compares each pid with the same process before" {

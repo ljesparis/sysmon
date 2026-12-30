@@ -16,5 +16,14 @@
   "close": "Close",
   "confirm": "Close %1?",
   "cancel": "Cancel",
-  "blocked": "Can't be closed from here"
+  "blocked": "Can't be closed from here",
+  "more": "Show %1 more (%2 left)",
+  "stateRunning": "Running",
+  "stateSleeping": "Sleeping",
+  "stateWaiting": "Waiting on I/O",
+  "stateZombie": "Zombie",
+  "stateStopped": "Stopped",
+  "stateTraced": "Traced",
+  "stateIdle": "Idle",
+  "stateDead": "Dead"
 }

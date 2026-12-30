@@ -6,6 +6,7 @@ import qs.Ui
 // A program's columns (name, memory and CPU) and its close button, which asks
 // before closing. The button stays muted until hovered, and a program that
 // can't be closed shows a lock instead.
+// Clicking elsewhere on the row shows or hides its processes.
 // It only reports the clicks: the card decides what to do with them.
 Item {
   id: row
@@ -25,6 +26,8 @@ Item {
   property bool confirming: false
   // Whether the keyboard selection is on this program.
   property bool selected: false
+  // Whether its processes are shown under it.
+  property bool expanded: false
   readonly property bool closable: fresh && program !== null && program.pids.length > 0
   readonly property bool asking: closable && confirming
   readonly property bool blocked: fresh && program !== null && !closable
@@ -32,6 +35,7 @@ Item {
   signal closeRequested()
   signal canceled()
   signal confirmed()
+  signal toggled()
 
   height: Math.max(name.implicitHeight, row.actionWidth)
 
@@ -40,12 +44,21 @@ Item {
     hasCursor: row.selected
     foreground: Commons.Color.popups.text
   }
+  // Under the buttons, so they keep their clicks.
+  MouseArea {
+    id: rowMouse
+    anchors.fill: parent
+    enabled: row.program !== null && !row.asking
+    hoverEnabled: true
+    cursorShape: Qt.PointingHandCursor
+    onClicked: row.toggled()
+  }
 
   CardText {
     id: name
     anchors.left: parent.left
     anchors.verticalCenter: parent.verticalCenter
-    width: Math.min(implicitWidth, (row.asking ? confirmButton.x : memoryColumn.x) - extra.width - Style.space(8))
+    width: Math.min(implicitWidth, (row.asking ? confirmButton.x : memoryColumn.x) - extra.width - chevron.width - Style.space(8))
     elide: Text.ElideRight
     text: {
       if (!row.program)
@@ -67,6 +80,18 @@ Item {
     horizontalAlignment: Text.AlignRight
     visible: text !== ""
     text: row.program && !row.asking && row.program.processes > 1 ? "(" + row.program.processes + ")" : ""
+    color: Commons.Color.muted
+  }
+  // Hints that the row expands, as on the CPU row. Only while hovered or
+  // expanded, so the list stays clean.
+  CardText {
+    id: chevron
+    anchors.left: extra.right
+    anchors.verticalCenter: parent.verticalCenter
+    width: Style.space(4) + implicitWidth
+    horizontalAlignment: Text.AlignRight
+    visible: !row.asking && (row.expanded || rowMouse.containsMouse)
+    text: row.expanded ? "󰅀" : "󰅂"
     color: Commons.Color.muted
   }
   CardText {

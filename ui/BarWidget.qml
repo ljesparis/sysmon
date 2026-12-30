@@ -23,7 +23,11 @@ BarWidget {
   property string selected: ""
   // "memory" or "cpu": what the programs are sorted by.
   property string sortBy: "memory"
+  // Name of the program whose processes are shown, and how many of them.
+  property string expanded: ""
+  property int shownProcesses: processStep
 
+  readonly property int processStep: 5
   readonly property int rowCount: 10
   // Program columns, shared by the header and every row.
   readonly property real memoryWidth: Style.space(80)
@@ -48,7 +52,13 @@ BarWidget {
   onQueryChanged: {
     confirming = ""
     selected = ""
+    expanded = ""
     list.positionViewAtBeginning()
+  }
+  // Collapse a program that has exited, so it doesn't reopen if it comes back.
+  onStatsChanged: {
+    if (expanded && stats && !stats.programs.some(function(p) { return p.name === expanded }))
+      expanded = ""
   }
   onSortByChanged: {
     selected = ""
@@ -58,7 +68,15 @@ BarWidget {
     fresh = false
     confirming = ""
     selected = ""
+    expanded = ""
     search.clear()
+  }
+
+  // Shows the first processes of `program`, or hides them if they were shown.
+  // Only one program at a time.
+  function toggle(program) {
+    shownProcesses = processStep
+    expanded = expanded === program.name ? "" : program.name
   }
 
   // Moves the selection `step` rows, starting at the first one, and scrolls to it.
@@ -317,23 +335,47 @@ BarWidget {
           values: Array.from({ length: root.stats ? root.matches.length : root.rowCount }, (_, i) => i)
         }
 
-        delegate: ProgramRow {
+        delegate: Column {
+          id: entry
           required property int index
+          readonly property var program: root.matches[index] || null
+          readonly property bool expanded: program !== null && root.expanded === program.name
 
           width: column.width
-          program: root.matches[index] || null
-          translations: strings
-          memory: program ? root.size(program.kib) : ""
-          cpu: program ? root.percent(program.cpu) : ""
-          memoryWidth: root.memoryWidth
-          cpuWidth: root.cpuWidth
-          actionWidth: root.actionWidth
-          fresh: root.fresh
-          confirming: program !== null && root.confirming === program.name
-          selected: program !== null && root.selected === program.name
-          onCloseRequested: root.confirming = program.name
-          onCanceled: root.confirming = ""
-          onConfirmed: root.terminate(program)
+          spacing: Style.space(4)
+
+          ProgramRow {
+            width: parent.width
+            program: entry.program
+            translations: strings
+            memory: program ? root.size(program.kib) : ""
+            cpu: program ? root.percent(program.cpu) : ""
+            memoryWidth: root.memoryWidth
+            cpuWidth: root.cpuWidth
+            actionWidth: root.actionWidth
+            fresh: root.fresh
+            expanded: entry.expanded
+            confirming: program !== null && root.confirming === program.name
+            selected: program !== null && root.selected === program.name
+            onCloseRequested: root.confirming = program.name
+            onCanceled: root.confirming = ""
+            onConfirmed: root.terminate(program)
+            onToggled: {
+              root.toggle(program)
+              Qt.callLater(list.positionViewAtIndex, entry.index, ListView.Contain)
+            }
+          }
+          ProgramDetails {
+            width: parent.width
+            visible: entry.expanded
+            processes: entry.expanded ? entry.program.details : []
+            translations: strings
+            shown: root.shownProcesses
+            step: root.processStep
+            memoryRight: root.cpuWidth + Style.space(8) + root.actionWidth
+            size: root.size
+            onMoreRequested: root.shownProcesses += root.processStep
+          }
         }
       }
     }

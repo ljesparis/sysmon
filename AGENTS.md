@@ -6,7 +6,7 @@ Working protocol for coding agents. Scope: entire repository.
 
 sysmon is an Omarchy bar widget: an icon whose card shows CPU (total, temperature, load average and, expanded, each one), memory (used, reclaimable cache and free) and the
 programs by memory or CPU in a scrollable list, each with a button to close it, and a search over all of them. The UI is QML (Quickshell); a Zig 0.17.1 binary
-collects the data from `/proc` and `/sys`.
+collects the data from `/proc`, `/sys` and `/etc/passwd`.
 
 Constraints that drive every design decision:
 
@@ -49,13 +49,14 @@ omarchy restart shell                    # load changed QML; reloadPlugins keeps
      {
        "cpu":      { "total": 0.12, "temp": 45.0, "loadavg": [0.52, 0.58, 0.59], "cpus": [{ "name": "cpu0", "busy": 0.1 }] },
        "memory":   { "total": 8036048, "used": 3944368, "cache": 3260716, "free": 830964 },
-       "programs": [{ "name": "firefox", "kib": 1836541, "cpu": 0.03, "pids": [2368], "processes": 17 }]
+       "programs": [{ "name": "firefox", "kib": 1836541, "cpu": 0.03, "pids": [2368], "processes": 17,
+                      "details": [{ "pid": 2368, "user": "luis", "state": "S", "command": "/usr/lib/firefox/firefox", "age": 5339, "kib": 612000 }] }]
      }
      ```
 
-     `cpu.total`, each CPU's `busy` and each program's `cpu` (its share of the whole machine) are 0–1 fractions. `cpu.temp` is °C or `null` without a known sensor (see `src/temperature.zig`). `cpu.loadavg` is the load average over 1, 5 and 15 minutes, from `/proc/loadavg`. In `memory`, `used + cache + free == total`, each defined from `/proc/meminfo` fields in `src/memory.zig`. `pids` lists the processes the card's close button sends SIGTERM to (empty: button disabled), `processes` counts every process in the program, helpers included. Everything else is KiB.
+     `cpu.total`, each CPU's `busy` and each program's `cpu` (its share of the whole machine) are 0–1 fractions. `cpu.temp` is °C or `null` without a known sensor (see `src/temperature.zig`). `cpu.loadavg` is the load average over 1, 5 and 15 minutes, from `/proc/loadavg`. In `memory`, `used + cache + free == total`, each defined from `/proc/meminfo` fields in `src/memory.zig`. `pids` lists the processes the card's close button sends SIGTERM to (empty: button disabled), `processes` counts every process in the program, helpers included, and `details` lists each of them, largest first by memory: `user` is the real user's name (its uid without one in `/etc/passwd`), `state` the letter in `/proc/<pid>/stat`, `command` the command line with spaces for NULs, cut to 256 bytes, and `age` seconds since it started. Everything else is KiB.
    - It comes from the `Stats` and `Cpu` structs in `src/main.zig`, `CpuUsage` in `src/cpu.zig`, `Memory` in `src/memory.zig` and the fields of `Program` in `src/process.zig`. Renaming any of them breaks the QML with no compile error: change both sides together.
-   - `programs` holds every program, largest first by memory. `ui/BarWidget.qml` filters it by the search, re-sorts it when sorting by CPU, and shows every match in a scrollable list.
+   - `programs` holds every program, largest first by memory. `ui/BarWidget.qml` filters it by the search, re-sorts it when sorting by CPU, and shows every match in a scrollable list. Clicking a row expands it with its first 5 `details`, and a button below shows 5 more each time.
 
 3. **`/proc` is not a snapshot**
    - Processes vanish mid-read and pids get reused. Per-process read errors skip that process, and walks up the parent chain must be bounded.
@@ -93,11 +94,13 @@ src/loadavg.zig     load average, from /proc/loadavg
 src/memory.zig      system memory, from /proc/meminfo
 src/process.zig     memory and CPU per program, from /proc/<pid>
 src/temperature.zig CPU temperature, from /sys/class/hwmon
+src/users.zig       user names by uid, from /etc/passwd
 src/utils.zig       shared parsing helpers
 ui/BarWidget.qml    icon, card and the process that feeds it
 ui/CardText.qml     text in the card's font and color
 ui/CpuSection.qml   total CPU and the list of each one
 ui/Meter.qml        label, value and progress bar
+ui/ProgramDetails.qml a program's processes, under its row when expanded
 ui/ProgramRow.qml   a program's row (name, memory and CPU) and its close button
 i18n/               UI strings, en and es
 manifest.json       plugin metadata for Omarchy
