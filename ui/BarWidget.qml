@@ -33,7 +33,7 @@ BarWidget {
   readonly property var matches: {
     if (!stats)
       return []
-    const found = stats.top.filter(function(program) {
+    const found = stats.programs.filter(function(program) {
       return program.name.toLowerCase().includes(query)
     })
     // The sample comes largest first by memory, which also breaks CPU ties.
@@ -177,7 +177,7 @@ BarWidget {
 
       CpuSection {
         width: parent.width
-        stats: root.stats
+        cpu: root.stats ? root.stats.cpu : null
         translations: strings
       }
       Column {
@@ -191,11 +191,11 @@ BarWidget {
             if (!root.stats)
               return "–"
             return strings.t("used")
-              .arg(root.gib(root.stats.used))
-              .arg(root.gib(root.stats.total))
+              .arg(root.gib(root.stats.memory.used))
+              .arg(root.gib(root.stats.memory.total))
           }
-          fraction: root.stats ? root.stats.used / root.stats.total : 0
-          secondary: root.stats ? root.stats.cache / root.stats.total : 0
+          fraction: root.stats ? root.stats.memory.used / root.stats.memory.total : 0
+          secondary: root.stats ? root.stats.memory.cache / root.stats.memory.total : 0
         }
         // What each part of the bar is, with its swatch.
         Row {
@@ -222,7 +222,7 @@ BarWidget {
                 font.pixelSize: Style.font.caption
                 color: Commons.Color.muted
                 text: strings.t(modelData.key)
-                  .arg(root.stats ? root.size(root.stats[modelData.field]) : "–")
+                  .arg(root.stats ? root.size(root.stats.memory[modelData.field]) : "–")
               }
             }
           }

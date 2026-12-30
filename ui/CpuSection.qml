@@ -7,8 +7,8 @@ import qs.Ui
 Column {
   id: section
 
-  // The latest sample, null until the first one.
-  required property var stats
+  // The latest sample's `cpu`, null until the first one.
+  required property var cpu
   required property var translations
   property bool expanded: false
 
@@ -28,10 +28,10 @@ Column {
       strong: true
       label: section.translations.t("cpu") + (section.expanded ? " 󰅀" : " 󰅂")
       // Hidden without a known sensor.
-      detail: section.stats && section.stats.cpu_temp != null
-        ? Commons.I18n.formatNumber(Math.round(section.stats.cpu_temp)) + " °C" : ""
-      value: section.stats ? section.percent(section.stats.cpu) : "–"
-      fraction: section.stats ? section.stats.cpu : 0
+      detail: section.cpu && section.cpu.temp != null
+        ? Commons.I18n.formatNumber(Math.round(section.cpu.temp)) + " °C" : ""
+      value: section.cpu ? section.percent(section.cpu.total) : "–"
+      fraction: section.cpu ? section.cpu.total : 0
     }
     MouseArea {
       id: mouse
@@ -64,13 +64,13 @@ Column {
       spacing: Style.space(6)
 
       Repeater {
-        model: section.expanded && section.stats ? section.stats.cpus.length : 0
+        model: section.expanded && section.cpu ? section.cpu.cpus.length : 0
         Meter {
           required property int index
-          readonly property var cpu: section.stats.cpus[index] || null
-          label: cpu ? cpu.name.toUpperCase() : "–"
-          value: cpu ? section.percent(cpu.busy) : "–"
-          fraction: cpu ? cpu.busy : 0
+          readonly property var core: section.cpu.cpus[index] || null
+          label: core ? core.name.toUpperCase() : "–"
+          value: core ? section.percent(core.busy) : "–"
+          fraction: core ? core.busy : 0
         }
       }
     }

@@ -2,22 +2,23 @@ const std = @import("std");
 const Io = std.Io;
 const sysmon = @import("sysmon");
 
+const Cpu = struct {
+    /// Busy fraction, 0 to 1.
+    total: f64,
+    /// Degrees Celsius, null without a known CPU sensor or if it can't be read.
+    temp: ?f64,
+    /// The same busy fraction for each CPU, in the kernel's order.
+    cpus: []const sysmon.CpuUsage,
+};
+
 /// One output line. ui/BarWidget.qml reads these fields by name, so renaming
 /// one means changing both sides.
 const Stats = struct {
-    /// Busy fraction, 0 to 1.
-    cpu: f64,
-    /// The same for each CPU, in the kernel's order.
-    cpus: []const sysmon.CpuUsage,
-    /// Degrees Celsius, null without a known CPU sensor or if it can't be read.
-    cpu_temp: ?f64,
-    /// Memory, in KiB. used + cache + free == total; see sysmon.Memory.
-    total: u64,
-    used: u64,
-    cache: u64,
-    free: u64,
-    /// Largest first.
-    top: []const sysmon.Program,
+    cpu: Cpu,
+    /// In KiB. used + cache + free == total; see sysmon.Memory.
+    memory: sysmon.Memory,
+    /// Largest first by memory.
+    programs: []const sysmon.Program,
 };
 
 fn printStats(out: *Io.Writer, sample: Stats) !void {
@@ -51,7 +52,6 @@ pub fn main(init: std.process.Init) !void {
         const arena = arenas[current].allocator();
 
         const now = try sysmon.CpuTimes.read(arena, io);
-        const memory = try sysmon.Memory.read(io);
         const programs = try sysmon.getPrograms(
             arena,
             io,
@@ -60,14 +60,13 @@ pub fn main(init: std.process.Init) !void {
         );
 
         printStats(out, .{
-            .cpu = sysmon.getTotalCpuUsage(now, before),
-            .cpus = try sysmon.getUsageByCpu(arena, now, before),
-            .cpu_temp = if (sensor) |*s| s.read(io) else null,
-            .total = memory.total,
-            .used = memory.used,
-            .cache = memory.cache,
-            .free = memory.free,
-            .top = programs.programs,
+            .cpu = .{
+                .total = sysmon.getTotalCpuUsage(now, before),
+                .temp = if (sensor) |*s| s.read(io) else null,
+                .cpus = try sysmon.getUsageByCpu(arena, now, before),
+            },
+            .memory = try sysmon.Memory.read(io),
+            .programs = programs.programs,
         }) catch |err| {
             // Whoever was reading has gone, so there is nothing left to do.
             if (stdout.err) |cause| if (cause == error.BrokenPipe) return;
