@@ -23,6 +23,8 @@ Item {
   property bool fresh: false
   // Whether this program is waiting for confirmation.
   property bool confirming: false
+  // Whether the keyboard selection is on this program.
+  property bool selected: false
   readonly property bool closable: fresh && program !== null && program.pids.length > 0
   readonly property bool asking: closable && confirming
   readonly property bool blocked: fresh && program !== null && !closable
@@ -32,6 +34,12 @@ Item {
   signal confirmed()
 
   height: Math.max(name.implicitHeight, row.actionWidth)
+
+  CursorSurface {
+    anchors.fill: parent
+    hasCursor: row.selected
+    foreground: Commons.Color.popups.text
+  }
 
   CardText {
     id: name

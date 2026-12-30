@@ -19,6 +19,8 @@ BarWidget {
   property bool fresh: false
   // Name of the program waiting for confirmation. Not its row: rows get reordered.
   property string confirming: ""
+  // Name of the program picked with ↑/↓, for the same reason.
+  property string selected: ""
   // "memory" or "cpu": what the programs are sorted by.
   property string sortBy: "memory"
 
@@ -39,16 +41,34 @@ BarWidget {
       found.sort(function(a, b) { return b.cpu - a.cpu || b.kib - a.kib })
     return found
   }
+  readonly property int selectedIndex: matches.findIndex(function(program) {
+    return program.name === selected
+  })
 
   onQueryChanged: {
     confirming = ""
+    selected = ""
     list.positionViewAtBeginning()
   }
-  onSortByChanged: list.positionViewAtBeginning()
+  onSortByChanged: {
+    selected = ""
+    list.positionViewAtBeginning()
+  }
   onPopupOpenChanged: {
     fresh = false
     confirming = ""
+    selected = ""
     search.clear()
+  }
+
+  // Moves the selection `step` rows, starting at the first one, and scrolls to it.
+  function move(step) {
+    if (matches.length === 0)
+      return
+    const index = selectedIndex < 0 ? 0 : Math.max(0, Math.min(matches.length - 1, selectedIndex + step))
+    confirming = ""
+    selected = matches[index].name
+    list.positionViewAtIndex(index, ListView.Contain)
   }
 
   function close() {
@@ -216,12 +236,34 @@ BarWidget {
         width: parent.width
         placeholderText: strings.t("search")
         foreground: Commons.Color.popups.text
-        // The first Escape clears the search, the next one closes the card.
+        Keys.onUpPressed: root.move(-1)
+        Keys.onDownPressed: root.move(1)
+        // Asks to close the selected program; otherwise deletes text as usual.
+        Keys.onDeletePressed: function(event) {
+          const program = root.matches[root.selectedIndex]
+          if (root.fresh && program && program.pids.length > 0) {
+            root.confirming = program.name
+            list.positionViewAtIndex(root.selectedIndex, ListView.Contain)
+          } else {
+            event.accepted = false
+          }
+        }
+        Keys.onReturnPressed: confirm()
+        Keys.onEnterPressed: confirm()
+        // Escape cancels a confirmation, then clears the search, then closes the card.
         Keys.onEscapePressed: {
-          if (text)
+          if (root.confirming)
+            root.confirming = ""
+          else if (text)
             clear()
           else
             root.close()
+        }
+
+        function confirm() {
+          const program = root.matches.find(function(p) { return p.name === root.confirming })
+          if (program)
+            root.terminate(program)
         }
       }
       // Column names, lined up with ProgramRow's. Memory and CPU sort the list.
@@ -288,6 +330,7 @@ BarWidget {
           actionWidth: root.actionWidth
           fresh: root.fresh
           confirming: program !== null && root.confirming === program.name
+          selected: program !== null && root.selected === program.name
           onCloseRequested: root.confirming = program.name
           onCanceled: root.confirming = ""
           onConfirmed: root.terminate(program)

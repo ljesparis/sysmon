@@ -77,6 +77,7 @@ Click the icon and check that:
 - The CPU row shows the temperature in °C, or nothing on machines without a `k10temp` or `coretemp` sensor.
 - Programs show in columns: name (processes), memory and CPU. They start largest by memory; clicking the Memory or CPU header sorts by it.
 - Typing filters the programs by name. Escape clears the search, and pressed again closes the card.
+- ↑ / ↓ highlight a program and scroll to it; the highlight follows it when the list reorders. Delete asks to close it, Enter confirms, and Escape cancels before clearing the search.
 - The ✕ on a program turns red when hovered, asks first, and a double click on it closes nothing.
 - Session programs (`quickshell`, `Hyprland`…) show a lock with a tooltip instead of the ✕.
 - Right click opens `btop`.
