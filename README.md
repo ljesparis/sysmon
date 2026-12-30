@@ -1,8 +1,8 @@
 # sysmon
 
 An Omarchy bar widget: an icon that, when clicked, shows CPU, memory and the
-programs using the most memory, with a field to search all of them by name. The red ✕ on a program closes it, after asking;
-it is dimmed when the program can't be closed.
+programs using the most memory, with a field to search all of them by name. The ✕ on a program, red when hovered, closes it after asking;
+a lock takes its place when the program can't be closed.
 Clicking the CPU row shows or hides the use of each CPU.
 Right click opens `btop`.
 
@@ -72,7 +72,8 @@ Click the icon and check that:
 - The numbers change every 2 seconds.
 - Clicking anywhere on the CPU row shows and hides each CPU.
 - Typing filters the programs by name. Escape clears the search, and pressed again closes the card.
-- The ✕ on a program asks first, and a double click on it closes nothing.
+- The ✕ on a program turns red when hovered, asks first, and a double click on it closes nothing.
+- Session programs (`quickshell`, `Hyprland`…) show a lock with a tooltip instead of the ✕.
 - Right click opens `btop`.
 - With the card closed, `pgrep -af bin/sysmon` returns nothing.
 
