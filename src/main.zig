@@ -7,6 +7,8 @@ const Cpu = struct {
     total: f64,
     /// Degrees Celsius, null without a known CPU sensor or if it can't be read.
     temp: ?f64,
+    /// Load average over 1, 5 and 15 minutes, from /proc/loadavg.
+    loadavg: [3]f64,
     /// The same busy fraction for each CPU, in the kernel's order.
     cpus: []const sysmon.CpuUsage,
 };
@@ -63,6 +65,7 @@ pub fn main(init: std.process.Init) !void {
             .cpu = .{
                 .total = sysmon.getTotalCpuUsage(now, before),
                 .temp = if (sensor) |*s| s.read(io) else null,
+                .loadavg = try sysmon.readLoadavg(io),
                 .cpus = try sysmon.getUsageByCpu(arena, now, before),
             },
             .memory = try sysmon.Memory.read(io),

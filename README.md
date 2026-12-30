@@ -5,7 +5,8 @@ programs using the most memory or CPU, with a field to search all of them by nam
 a lock takes its place when the program can't be closed.
 The memory bar splits into used, cache the kernel can reclaim, and free.
 Clicking the CPU row shows or hides the use of each CPU. Next to it, the CPU
-temperature, when there is a known sensor (`k10temp` or `coretemp`).
+temperature, when there is a known sensor (`k10temp` or `coretemp`). Under it,
+the load average over 1, 5 and 15 minutes and the number of CPUs.
 Right click opens `btop`.
 
 The UI is QML; a Zig binary collects the data (requires 0.17.1).
@@ -14,6 +15,7 @@ The UI is QML; a Zig binary collects the data (requires 0.17.1).
 |---|---|
 | `src/root.zig` | Module root: re-exports what `main.zig` uses |
 | `src/cpu.zig` | Reads CPU use from `/proc/stat` |
+| `src/loadavg.zig` | Reads the load average from `/proc/loadavg` |
 | `src/memory.zig` | Reads system memory from `/proc/meminfo` |
 | `src/process.zig` | Groups memory and CPU by program, largest first |
 | `src/temperature.zig` | Reads the CPU temperature from `/sys/class/hwmon` |
@@ -47,7 +49,7 @@ zig build run                       # Ctrl+C to quit
 zig build run | head -1 | jq        # a single sample
 ```
 
-A sample has three parts: `cpu`, `memory` and `programs`. `cpu.total`, each `busy` in `cpu.cpus` and each program's `cpu` go from 0 to 1, `pids` are the processes the ✕ closes, `processes` how many the program groups, `cpu.temp` is in °C (`null` without a known sensor); everything else is KiB, and in `memory` `used + cache + free` adds up to `total`.
+A sample has three parts: `cpu`, `memory` and `programs`. `cpu.total`, each `busy` in `cpu.cpus` and each program's `cpu` go from 0 to 1, `pids` are the processes the ✕ closes, `processes` how many the program groups, `cpu.temp` is in °C (`null` without a known sensor), `cpu.loadavg` is the load average over 1, 5 and 15 minutes; everything else is KiB, and in `memory` `used + cache + free` adds up to `total`.
 
 ### 3. The QML, without installing
 
@@ -75,6 +77,7 @@ Click the icon and check that:
 - The numbers change every 2 seconds.
 - Clicking anywhere on the CPU row shows and hides each CPU.
 - The CPU row shows the temperature in °C, or nothing on machines without a `k10temp` or `coretemp` sensor.
+- Under the CPU row, the load average over 1, 5 and 15 minutes and the number of CPUs to compare it with.
 - Programs show in columns: name (processes), memory and CPU. They start largest by memory; clicking the Memory or CPU header sorts by it.
 - Typing filters the programs by name. Escape clears the search, and pressed again closes the card.
 - ↑ / ↓ highlight a program and scroll to it; the highlight follows it when the list reorders. Delete asks to close it, Enter confirms, and Escape cancels before clearing the search.

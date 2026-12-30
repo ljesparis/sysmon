@@ -3,6 +3,8 @@
   "cpu": "CPU",
   "showCpus": "Mostrar cada CPU",
   "hideCpus": "Ocultar cada CPU",
+  "loadavg": "Carga media %1 · %2 · %3 en %4 CPU",
+  "loadavgHint": "Tareas en ejecución o en espera, promedio de 1, 5 y 15 minutos",
   "memory": "Memoria",
   "used": "%1 de %2 GiB",
   "usedPart": "En uso %1",
