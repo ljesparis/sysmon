@@ -19,12 +19,22 @@ BarWidget {
   property bool fresh: false
   // Name of the program waiting for confirmation. Not its row: rows get reordered.
   property string confirming: ""
+  // Whether that confirmation is to force close, fixed when asked so it can't
+  // turn into SIGKILL under the cursor.
+  property bool forcing: false
+  // When each program was sent SIGTERM, by name, in sample time. Programs that
+  // disappear from a sample are dropped, so a relaunch starts over.
+  property var terminated: ({})
+  // When the last sample arrived: the clock for `stubborn`, so no timer runs.
+  property real sampledAt: 0
   // Name of the program picked with ↑/↓, for the same reason.
   property string selected: ""
   // "memory" or "cpu": what the programs are sorted by.
   property string sortBy: "memory"
 
   readonly property int rowCount: 10
+  // How long a program may take to exit after SIGTERM before force close is offered.
+  readonly property int graceMs: 5000
   // Program columns, shared by the header and every row.
   readonly property real memoryWidth: Style.space(80)
   readonly property real cpuWidth: Style.space(56)
@@ -57,6 +67,7 @@ BarWidget {
   onPopupOpenChanged: {
     fresh = false
     confirming = ""
+    terminated = {}
     selected = ""
     search.clear()
   }
@@ -75,10 +86,33 @@ BarWidget {
     popupOpen = false
   }
 
-  // SIGTERM, so the program can save its work and exit by itself.
+  // Whether `program` is still listed, in a fresh sample, long after SIGTERM.
+  function stubborn(program) {
+    const since = terminated[program.name]
+    return fresh && since !== undefined && sampledAt - since >= graceMs
+  }
+
+  // Asks to close `program`, or to force close it if it ignored SIGTERM.
+  function ask(program) {
+    forcing = stubborn(program)
+    confirming = program.name
+  }
+
+  // SIGTERM, so the program can save its work and exit by itself. SIGKILL only
+  // when confirmed as a force close. Either way, to the pids of `program`, which
+  // comes from the latest sample: older pids may have been reused.
   function terminate(program) {
+    const force = forcing
     confirming = ""
-    Quickshell.execDetached(["kill", "-TERM"].concat(program.pids.map(String)))
+    forcing = false
+    if (!fresh || program.pids.length === 0)
+      return
+    if (!force && terminated[program.name] === undefined) {
+      const next = Object.assign({}, terminated)
+      next[program.name] = sampledAt
+      terminated = next
+    }
+    Quickshell.execDetached(["kill", force ? "-KILL" : "-TERM"].concat(program.pids.map(String)))
   }
 
   function gib(kib) {
@@ -134,7 +168,16 @@ BarWidget {
     stdout: SplitParser {
       onRead: function(line) {
         try {
-          root.stats = JSON.parse(line)
+          const stats = JSON.parse(line)
+          const listed = new Set(stats.top.map(function(program) { return program.name }))
+          const terminated = {}
+          for (const name in root.terminated) {
+            if (listed.has(name))
+              terminated[name] = root.terminated[name]
+          }
+          root.sampledAt = Date.now()
+          root.terminated = terminated
+          root.stats = stats
           root.fresh = root.popupOpen
         } catch (e) {
           console.warn("sysmon: bad sample", e)
@@ -242,7 +285,7 @@ BarWidget {
         Keys.onDeletePressed: function(event) {
           const program = root.matches[root.selectedIndex]
           if (root.fresh && program && program.pids.length > 0) {
-            root.confirming = program.name
+            root.ask(program)
             list.positionViewAtIndex(root.selectedIndex, ListView.Contain)
           } else {
             event.accepted = false
@@ -330,8 +373,10 @@ BarWidget {
           actionWidth: root.actionWidth
           fresh: root.fresh
           confirming: program !== null && root.confirming === program.name
+          forcing: root.forcing
+          stubborn: program !== null && root.stubborn(program)
           selected: program !== null && root.selected === program.name
-          onCloseRequested: root.confirming = program.name
+          onCloseRequested: root.ask(program)
           onCanceled: root.confirming = ""
           onConfirmed: root.terminate(program)
         }

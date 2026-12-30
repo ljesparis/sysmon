@@ -5,7 +5,8 @@ import qs.Ui
 
 // A program's columns (name, memory and CPU) and its close button, which asks
 // before closing. The button stays muted until hovered, and a program that
-// can't be closed shows a lock instead.
+// can't be closed shows a lock instead, and one that ignored SIGTERM offers
+// to force close it.
 // It only reports the clicks: the card decides what to do with them.
 Item {
   id: row
@@ -23,6 +24,10 @@ Item {
   property bool fresh: false
   // Whether this program is waiting for confirmation.
   property bool confirming: false
+  // Whether that confirmation is to force close.
+  property bool forcing: false
+  // Whether the program ignored SIGTERM, so the button offers to force close it.
+  property bool stubborn: false
   // Whether the keyboard selection is on this program.
   property bool selected: false
   readonly property bool closable: fresh && program !== null && program.pids.length > 0
@@ -55,7 +60,7 @@ Item {
 
       const count = row.program.pids.length
       const suffix = count > 1 ? " (" + count + ")" : ""
-      return row.translations.t("confirm").arg(row.program.name + suffix)
+      return row.translations.t(row.forcing ? "confirmForce" : "confirm").arg(row.program.name + suffix)
     }
   }
   // How many processes the program groups. Never cut.
@@ -95,7 +100,7 @@ Item {
     size: row.actionWidth
     visible: row.asking
     iconText: "󰄬"
-    tooltipText: row.translations.t("close")
+    tooltipText: row.translations.t(row.forcing ? "forceClose" : "close")
     foreground: Commons.Color.urgent
     hoverColor: Commons.Color.urgent
     onClicked: row.confirmed()
@@ -110,9 +115,9 @@ Item {
     size: row.actionWidth
     visible: !row.blocked
     enabled: row.closable
-    iconText: row.asking ? "󰅖" : "󰅙"
-    tooltipText: row.translations.t(row.asking ? "cancel" : "close")
-    foreground: row.asking ? Commons.Color.popups.text : Commons.Color.muted
+    iconText: row.asking ? "󰅖" : row.stubborn ? "󰚌" : "󰅙"
+    tooltipText: row.translations.t(row.asking ? "cancel" : row.stubborn ? "forceClose" : "close")
+    foreground: row.asking ? Commons.Color.popups.text : row.stubborn ? Commons.Color.urgent : Commons.Color.muted
     hoverColor: row.asking ? foreground : Commons.Color.urgent
     onClicked: {
       if (row.asking)
