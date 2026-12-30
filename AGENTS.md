@@ -71,6 +71,7 @@ omarchy restart shell                    # load changed QML; reloadPlugins keeps
 - **Fail at the right level.** A malformed `/proc/stat` or `/proc/meminfo` is an error; one unreadable process is skipped. Never print an invented value.
 - **One sample, one arena.** Per-sample allocations go in the arena that `src/main.zig` passes down. It alternates between two, so a sample survives only until the next one has been compared with it; nothing may outlive that.
 - **Test what you change.** New parsing or ranking logic needs a test, and a bug fix needs one that fails without the fix. QML has no tests: check it with `omarchy agent look plugin .`, and ask the user to install when the card itself needs a look.
+- **Name branches `<type>/<description>`.** `type` is one of `feat`, `fix`, `docs`, `refactor`, `test`, `chore` or `ci`; `description` is short, lowercase kebab-case English (e.g. `feat/swap-usage`, `fix/cpu-temp-null`). Branch from `main`, one change per branch.
 
 ## 4) Repository map and risk
 
