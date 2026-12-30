@@ -149,16 +149,16 @@ fn getFullProgramName(
     cmdline: ?[]const u8,
 ) []const u8 {
     if (name.len < MAX_NAME_LEN) return name;
-    if (exe) |path| if (getExecutableName(name, path)) |full| return full;
+    if (exe) |path| if (extractName(name, path)) |full| return full;
 
     var args = std.mem.splitScalar(u8, cmdline orelse "", 0);
-    while (args.next()) |arg| if (getExecutableName(name, arg)) |full| return full;
+    while (args.next()) |arg| if (extractName(name, arg)) |full| return full;
 
     return name;
 }
 
 /// The file name of `path`, when it extends the cut `name`.
-fn getExecutableName(name: []const u8, path: []const u8) ?[]const u8 {
+fn extractName(name: []const u8, path: []const u8) ?[]const u8 {
     const file = std.fs.path.basename(path);
     // Programs that rewrite their command line as a title use spaces
     // ("systemd-userwork: waiting..."); that is not a file name.
