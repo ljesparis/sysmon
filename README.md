@@ -4,7 +4,8 @@ An Omarchy bar widget: an icon that, when clicked, shows CPU, memory and the
 programs using the most memory or CPU, with a field to search all of them by name. The ✕ on a program, red when hovered, closes it after asking;
 a lock takes its place when the program can't be closed.
 The memory bar splits into used, cache the kernel can reclaim, and free.
-Clicking the CPU row shows or hides the use of each CPU.
+Clicking the CPU row shows or hides the use of each CPU. Next to it, the CPU
+temperature, when there is a known sensor (`k10temp` or `coretemp`).
 Right click opens `btop`.
 
 The UI is QML; a Zig binary collects the data (requires 0.17.1).
@@ -15,6 +16,7 @@ The UI is QML; a Zig binary collects the data (requires 0.17.1).
 | `src/cpu.zig` | Reads CPU use from `/proc/stat` |
 | `src/memory.zig` | Reads system memory from `/proc/meminfo` |
 | `src/process.zig` | Groups memory and CPU by program, largest first |
+| `src/temperature.zig` | Reads the CPU temperature from `/sys/class/hwmon` |
 | `src/utils.zig` | Shared parsing functions |
 | `src/main.zig` | Prints a JSON line every 2 s |
 | `ui/BarWidget.qml` | Icon and card; runs `bin/sysmon` only while the card is open |
@@ -45,7 +47,7 @@ zig build run                       # Ctrl+C to quit
 zig build run | head -1 | jq        # a single sample
 ```
 
-`cpu`, each `busy` in `cpus` and each program's `cpu` in `top` go from 0 to 1, `pids` are the processes the ✕ closes, `processes` how many the program groups; everything else is KiB, and `used + cache + free` adds up to `total`.
+`cpu`, each `busy` in `cpus` and each program's `cpu` in `top` go from 0 to 1, `pids` are the processes the ✕ closes, `processes` how many the program groups, `cpu_temp` is in °C (`null` without a known sensor); everything else is KiB, and `used + cache + free` adds up to `total`.
 
 ### 3. The QML, without installing
 
@@ -72,6 +74,7 @@ Click the icon and check that:
 - The card opens, and closes when you click outside it.
 - The numbers change every 2 seconds.
 - Clicking anywhere on the CPU row shows and hides each CPU.
+- The CPU row shows the temperature in °C, or nothing on machines without a `k10temp` or `coretemp` sensor.
 - Programs show in columns: name (processes), memory and CPU. They start largest by memory; clicking the Memory or CPU header sorts by it.
 - Typing filters the programs by name. Escape clears the search, and pressed again closes the card.
 - The ✕ on a program turns red when hovered, asks first, and a double click on it closes nothing.
