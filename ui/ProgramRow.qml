@@ -45,6 +45,7 @@ Item {
       const suffix = count > 1 ? " (" + count + ")" : ""
       return row.translations.t("confirm").arg(row.program.name + suffix)
     }
+    detail: row.program && !row.asking && row.program.processes > 1 ? "(" + row.program.processes + ")" : ""
     value: row.asking ? "" : row.value
     fraction: row.fraction
   }

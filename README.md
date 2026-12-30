@@ -44,7 +44,7 @@ zig build run                       # Ctrl+C to quit
 zig build run | head -1 | jq        # a single sample
 ```
 
-`cpu` and each `busy` in `cpus` go from 0 to 1, `pids` are the processes the ✕ closes; everything else is KiB.
+`cpu` and each `busy` in `cpus` go from 0 to 1, `pids` are the processes the ✕ closes, `processes` how many the program groups; everything else is KiB.
 
 ### 3. The QML, without installing
 

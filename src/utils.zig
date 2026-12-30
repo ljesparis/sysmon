@@ -15,7 +15,7 @@ pub fn field(text: []const u8, key: []const u8) ?[]const u8 {
 /// The value of a "Key:   123 kB" line.
 pub fn kibField(text: []const u8, key: []const u8) ?u64 {
     const value = field(text, key) orelse return null;
-    const digits = value[0 .. std.mem.indexOfScalar(u8, value, ' ') orelse value.len];
+    const digits = value[0 .. std.mem.findScalar(u8, value, ' ') orelse value.len];
     return std.fmt.parseInt(u64, digits, 10) catch null;
 }
 

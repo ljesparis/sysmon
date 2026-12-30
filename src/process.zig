@@ -23,6 +23,8 @@ pub const Program = struct {
     name: []const u8,
     kib: u64,
     pids: []const u32,
+    /// Every process counted in `kib`, helpers included.
+    processes: u32,
 
     fn moreMemory(_: void, a: Program, b: Program) bool {
         return a.kib > b.kib;
@@ -185,7 +187,7 @@ fn groupByProgram(
     arena: Allocator,
     processes: *const ProcessMap,
 ) Allocator.Error![]const Program {
-    const Total = struct { kib: u64 = 0, pids: std.ArrayList(u32) = .empty };
+    const Total = struct { kib: u64 = 0, processes: u32 = 0, pids: std.ArrayList(u32) = .empty };
     var totals: std.StringHashMapUnmanaged(Total) = .empty;
     var all = processes.iterator();
     // Group processes by program: add up their memory and collect the pids that
@@ -195,6 +197,7 @@ fn groupByProgram(
         const name = programName(processes, process);
         const total = try totals.getOrPutValue(arena, name, .{});
         total.value_ptr.kib += process.kib;
+        total.value_ptr.processes += 1;
 
         // Without an exe it is another user's process, which we can't signal.
         if (process.exe != null and !isSessionProgram(name) and
@@ -212,6 +215,7 @@ fn groupByProgram(
             .name = total.key_ptr.*,
             .kib = total.value_ptr.kib,
             .pids = total.value_ptr.pids.items,
+            .processes = total.value_ptr.processes,
         });
     }
     std.mem.sort(Program, programs.items, {}, Program.moreMemory);
@@ -289,7 +293,9 @@ test "helpers count towards their parent's program" {
     try std.testing.expectEqual(4, top.len);
     try std.testing.expectEqualStrings("firefox", top[0].name);
     try std.testing.expectEqual(300, top[0].kib);
+    try std.testing.expectEqual(2, top[0].processes);
     try std.testing.expectEqualStrings("foot", top[1].name);
+    try std.testing.expectEqual(1, top[1].processes);
     try std.testing.expectEqualStrings("bash", top[2].name);
     try std.testing.expectEqualStrings("systemd", top[3].name);
 }
@@ -313,6 +319,8 @@ test "only the main processes of closable programs are listed" {
     try std.testing.expectEqual(4, top.len);
     try std.testing.expectEqualStrings("firefox", top[0].name);
     try std.testing.expectEqualSlices(u32, &.{10}, top[0].pids);
+    // Helpers can't be closed on their own, but are still counted.
+    try std.testing.expectEqual(2, top[0].processes);
     try std.testing.expectEqualStrings("bash", top[1].name);
     try std.testing.expectEqual(2, top[1].pids.len);
     try std.testing.expectEqualStrings("dockerd", top[2].name);

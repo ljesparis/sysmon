@@ -7,6 +7,8 @@ Column {
   id: meter
 
   property string label: ""
+  // Muted, right after the label, and never cut.
+  property string detail: ""
   property string value: ""
   property real fraction: 0
   property bool strong: false
@@ -21,10 +23,19 @@ Column {
     CardText {
       id: name
       anchors.left: parent.left
-      width: parent.width - amount.implicitWidth - Style.space(12)
+      width: Math.min(implicitWidth, parent.width - amount.implicitWidth - extra.width - Style.space(12))
       elide: Text.ElideRight
       text: meter.label
       font.bold: meter.strong
+    }
+    CardText {
+      id: extra
+      anchors.left: name.right
+      width: text ? implicitWidth + Style.space(4) : 0
+      horizontalAlignment: Text.AlignRight
+      visible: text !== ""
+      text: meter.detail
+      color: Commons.Color.muted
     }
     CardText {
       id: amount
