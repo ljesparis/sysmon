@@ -4,11 +4,14 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const utils = @import("utils.zig");
 
+/// The kernel cuts `Name` in /proc/<pid>/status to this many bytes.
+const MAX_NAME_LEN = 15;
+
 /// Closing any of these takes down the bar or the whole session.
 const SESSION_PROGRAMS = [_][]const u8{
     "systemd",
     "dbus-broker",
-    "dbus-broker-lau",
+    "dbus-broker-launch",
     "dbus-daemon",
     "start-hyprland",
     "Hyprland",
@@ -93,8 +96,17 @@ fn readProcess(
     else |_|
         null;
 
+    // Only a cut name needs the command line, which other users' processes
+    // also expose.
+    var cmdline_buffer: [1024]u8 = undefined;
+    const cmdline: ?[]const u8 = if (name.len >= MAX_NAME_LEN) proc.readFile(
+        io,
+        procPath(&path_buffer, pid, "cmdline"),
+        &cmdline_buffer,
+    ) catch null else null;
+
     return .{
-        .name = try printableName(arena, name),
+        .name = try printableName(arena, getFullProgramName(name, exe, cmdline)),
         .ppid = ppid,
         .exe = exe,
         .kib = kib,
@@ -126,6 +138,32 @@ fn readPss(
         &buffer,
     ) catch return null;
     return utils.kibField(rollup, "Pss");
+}
+
+/// `name` as /proc reports it, or its uncut form when the kernel cut it: the
+/// file name of the executable or of a command line argument (a script run by
+/// an interpreter), when it begins with `name`.
+fn getFullProgramName(
+    name: []const u8,
+    exe: ?[]const u8,
+    cmdline: ?[]const u8,
+) []const u8 {
+    if (name.len < MAX_NAME_LEN) return name;
+    if (exe) |path| if (getExecutableName(name, path)) |full| return full;
+
+    var args = std.mem.splitScalar(u8, cmdline orelse "", 0);
+    while (args.next()) |arg| if (getExecutableName(name, arg)) |full| return full;
+
+    return name;
+}
+
+/// The file name of `path`, when it extends the cut `name`.
+fn getExecutableName(name: []const u8, path: []const u8) ?[]const u8 {
+    const file = std.fs.path.basename(path);
+    // Programs that rewrite their command line as a title use spaces
+    // ("systemd-userwork: waiting..."); that is not a file name.
+    if (std.mem.findScalar(u8, file, ' ') != null) return null;
+    return if (file.len > name.len and std.mem.startsWith(u8, file, name)) file else null;
 }
 
 /// Process names are arbitrary bytes, but JSON strings must be UTF-8.
@@ -203,7 +241,7 @@ fn sameProgramParent(processes: *const ProcessMap, process: Process) ?Process {
 }
 
 fn isSessionProgram(name: []const u8) bool {
-    // Names must match exactly, as /proc reports them (cut to 15 bytes).
+    // Names must match exactly, uncut as `fullName` returns them.
     for (SESSION_PROGRAMS) |program| {
         if (std.mem.eql(u8, name, program)) return true;
     }
@@ -281,6 +319,44 @@ test "only the main processes of closable programs are listed" {
     try std.testing.expectEqual(0, top[2].pids.len);
     try std.testing.expectEqualStrings("Hyprland", top[3].name);
     try std.testing.expectEqual(0, top[3].pids.len);
+}
+
+test "cut names are completed from the executable or the command line" {
+    const cut = "xdg-desktop-por";
+    // Short names are never cut.
+    try std.testing.expectEqualStrings("foot", getFullProgramName("foot", "/usr/bin/footclient", null));
+    // The executable comes first.
+    try std.testing.expectEqualStrings(
+        "xdg-desktop-portal-hyprland",
+        getFullProgramName(cut, "/usr/lib/xdg-desktop-portal-hyprland", "/usr/lib/xdg-desktop-portal\x00"),
+    );
+    // A binary replaced while running is reported as deleted: the command line
+    // still has its path.
+    try std.testing.expectEqualStrings(
+        "xdg-desktop-portal",
+        getFullProgramName(cut, "/usr/lib/xdg-desktop-portal (deleted)", "/usr/lib/xdg-desktop-portal\x00"),
+    );
+    try std.testing.expectEqualStrings(cut, getFullProgramName(cut, "/usr/lib/xdg-desktop-portal (deleted)", null));
+    // Other users' processes: no executable, but a command line.
+    try std.testing.expectEqualStrings(
+        "dbus-broker-launch",
+        getFullProgramName("dbus-broker-lau", null, "/usr/bin/dbus-broker-launch\x00--scope\x00user\x00"),
+    );
+    // A script: the interpreter is the executable, the script an argument.
+    try std.testing.expectEqualStrings(
+        "omarchy-launch-walker",
+        getFullProgramName("omarchy-launch-", "/usr/bin/bash", "/bin/bash\x00/usr/bin/omarchy-launch-walker\x00"),
+    );
+    // Nothing that extends the name: keep it.
+    try std.testing.expectEqualStrings(
+        "Isolated Web Co",
+        getFullProgramName("Isolated Web Co", "/usr/lib/firefox/firefox-bin", "/usr/lib/firefox/firefox-bin\x00-contentproc\x00"),
+    );
+    try std.testing.expectEqualStrings(
+        "systemd-userwor",
+        getFullProgramName("systemd-userwor", null, "systemd-userwork: waiting...\x00"),
+    );
+    try std.testing.expectEqualStrings(cut, getFullProgramName(cut, null, null));
 }
 
 test "names that are not UTF-8 are made printable" {
