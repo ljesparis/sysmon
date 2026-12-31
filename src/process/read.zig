@@ -26,7 +26,6 @@ pub fn readProcess(
     pid: u32,
     users: *const Users,
 ) Allocator.Error!?Process {
-    var path_buffer: [32]u8 = undefined;
     var status_buffer: [8192]u8 = undefined;
     const status = readProcFile(io, proc, pid, "status", &status_buffer) orelse return null;
 
@@ -42,15 +41,7 @@ pub fn readProcess(
     const process_stat = readProcFile(io, proc, pid, "stat", &stat_buffer) orelse return null;
     const stat = parseProcessStat(process_stat) orelse return null;
 
-    var exe_buffer: [Io.Dir.max_path_bytes]u8 = undefined;
-    const exe: ?[]const u8 = if (proc.readLink(io, procPath(
-        &path_buffer,
-        pid,
-        "exe",
-    ), &exe_buffer)) |len|
-        try arena.dupe(u8, exe_buffer[0..len])
-    else |_|
-        null;
+    const exe = try readExe(arena, io, proc, pid);
 
     // Other users' processes also expose their command line.
     var cmdline_buffer: [1024]u8 = undefined;
@@ -184,6 +175,20 @@ fn readProcFile(
 ) ?[]const u8 {
     var path_buffer: [32]u8 = undefined;
     return proc.readFile(io, procPath(&path_buffer, pid, file), buffer) catch null;
+}
+
+/// Where the /proc/<pid>/exe link points. Null when it can't be read, as for
+/// other users' processes.
+fn readExe(
+    arena: Allocator,
+    io: Io,
+    proc: Io.Dir,
+    pid: u32,
+) Allocator.Error!?[]const u8 {
+    var path_buffer: [32]u8 = undefined;
+    var exe_buffer: [Io.Dir.max_path_bytes]u8 = undefined;
+    const len = proc.readLink(io, procPath(&path_buffer, pid, "exe"), &exe_buffer) catch return null;
+    return try arena.dupe(u8, exe_buffer[0..len]);
 }
 
 fn readPss(
