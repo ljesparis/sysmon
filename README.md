@@ -52,7 +52,7 @@ zig build run                       # Ctrl+C to quit
 zig build run | head -1 | jq        # a single sample
 ```
 
-A sample has three parts: `cpu`, `memory` and `programs`. `cpu.total`, each `busy` in `cpu.cpus` and each program's `cpu` go from 0 to 1, `pids` are the processes the ✕ closes, `processes` how many the program groups, `details` each of them (pid, user, state, command line and `age` in seconds), `cpu.temp` is in °C (`null` without a known sensor), `cpu.loadavg` is the load average over 1, 5 and 15 minutes; everything else is KiB, and in `memory` `used + cache + free` adds up to `total`.
+A sample has three parts: `cpu`, `memory` and `programs`. `cpu.total`, each `busy` in `cpu.cpus` and each program's `cpu` go from 0 to 1, `pids` are the processes the ✕ closes, `details` every process the program groups (pid, user, state, command line and `age` in seconds), `cpu.temp` is in °C (`null` without a known sensor), `cpu.loadavg` is the load average over 1, 5 and 15 minutes; everything else is KiB, and in `memory` `used + cache + free` adds up to `total`.
 
 ### 3. The QML, without installing
 

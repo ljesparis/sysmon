@@ -79,7 +79,7 @@ Item {
     width: text ? implicitWidth + Style.space(4) : 0
     horizontalAlignment: Text.AlignRight
     visible: text !== ""
-    text: row.program && !row.asking && row.program.processes > 1 ? "(" + row.program.processes + ")" : ""
+    text: row.program && !row.asking && row.program.details.length > 1 ? "(" + row.program.details.length + ")" : ""
     color: Commons.Color.muted
   }
   // Hints that the row expands, as on the CPU row. Only while hovered or
