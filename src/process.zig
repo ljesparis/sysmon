@@ -161,11 +161,7 @@ fn readProcess(
 ) Allocator.Error!?Process {
     var path_buffer: [32]u8 = undefined;
     var status_buffer: [8192]u8 = undefined;
-    const status = proc.readFile(
-        io,
-        procPath(&path_buffer, pid, "status"),
-        &status_buffer,
-    ) catch return null;
+    const status = readProcFile(io, proc, pid, "status", &status_buffer) orelse return null;
 
     const name = utils.field(status, "Name") orelse return null;
     const ppid = std.fmt.parseInt(
@@ -188,11 +184,7 @@ fn readProcess(
     if (kib == 0) return null;
 
     var stat_buffer: [1024]u8 = undefined;
-    const process_stat = proc.readFile(
-        io,
-        procPath(&path_buffer, pid, "stat"),
-        &stat_buffer,
-    ) catch return null;
+    const process_stat = readProcFile(io, proc, pid, "stat", &stat_buffer) orelse return null;
     const stat = parseProcessStat(process_stat) orelse return null;
 
     var exe_buffer: [Io.Dir.max_path_bytes]u8 = undefined;
@@ -207,11 +199,7 @@ fn readProcess(
 
     // Other users' processes also expose their command line.
     var cmdline_buffer: [1024]u8 = undefined;
-    const cmdline: ?[]const u8 = proc.readFile(
-        io,
-        procPath(&path_buffer, pid, "cmdline"),
-        &cmdline_buffer,
-    ) catch null;
+    const cmdline = readProcFile(io, proc, pid, "cmdline", &cmdline_buffer);
 
     return .{
         .pid = pid,
@@ -296,18 +284,26 @@ fn procPath(
     ) catch unreachable;
 }
 
+/// `/proc/<pid>/<file>` read into `buffer`. Null when it can't be read, as when
+/// the process has exited or the kernel denies it.
+fn readProcFile(
+    io: Io,
+    proc: Io.Dir,
+    pid: u32,
+    file: []const u8,
+    buffer: []u8,
+) ?[]const u8 {
+    var path_buffer: [32]u8 = undefined;
+    return proc.readFile(io, procPath(&path_buffer, pid, file), buffer) catch null;
+}
+
 fn readPss(
     io: Io,
     proc: Io.Dir,
     pid: u32,
 ) ?u64 {
-    var path_buffer: [32]u8 = undefined;
     var buffer: [4096]u8 = undefined;
-    const rollup = proc.readFile(
-        io,
-        procPath(&path_buffer, pid, "smaps_rollup"),
-        &buffer,
-    ) catch return null;
+    const rollup = readProcFile(io, proc, pid, "smaps_rollup", &buffer) orelse return null;
     return utils.kibField(rollup, "Pss");
 }
 
