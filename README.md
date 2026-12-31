@@ -3,9 +3,7 @@
 An Omarchy bar widget that shows your CPU, your memory and the programs using
 them. It runs nothing while its card is closed.
 
-<p align="center">
-  <img src="docs/images/card.png" width="420" alt="The sysmon card: CPU use with temperature and load average, memory split into used, cache and free, and a searchable list of programs with their memory and CPU">
-</p>
+<img src="docs/images/card.png" width="280" alt="The sysmon card: CPU use with temperature and load average, memory split into used, cache and free, and a searchable list of programs with their memory and CPU">
 
 ## Install
 
