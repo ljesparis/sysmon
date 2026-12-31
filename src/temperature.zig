@@ -18,6 +18,8 @@ pub const Sensor = struct {
     /// Like "/sys/class/hwmon/hwmon2/temp1_input".
     buffer: [64]u8,
     len: usize,
+    /// From getLabelRank, lower is better.
+    rank: usize,
 
     /// Null without a known CPU sensor (VMs, other hardware): no other sensor
     /// is taken in its place.
@@ -30,46 +32,71 @@ pub const Sensor = struct {
         defer hwmon.close(io);
 
         var best: ?Sensor = null;
-        var best_rank: usize = std.math.maxInt(usize);
         var devices = hwmon.iterate();
         while (devices.next(io) catch return best) |device| {
-            var dir = hwmon.openDir(
-                io,
-                device.name,
-                .{ .iterate = true },
-            ) catch continue;
-            defer dir.close(io);
-
-            var name_buffer: [32]u8 = undefined;
-            const driver = std.mem.trim(
-                u8,
-                dir.readFile(io, "name", &name_buffer) catch continue,
-                " \n",
-            );
-
-            var inputs = dir.iterate();
-            while (inputs.next(io) catch null) |entry| {
-                const input = getInputPrefix(entry.name) orelse continue;
-                var label_buffer: [32]u8 = undefined;
-                const label = std.mem.trim(
-                    u8,
-                    dir.readFile(io, entry.name, &label_buffer) catch continue,
-                    " \n",
-                );
-                const rank = getLabelRank(driver, label) orelse continue;
-                if (rank >= best_rank) continue;
-                var sensor: Sensor = undefined;
-                const path = std.fmt.bufPrint(
-                    &sensor.buffer,
-                    HWMON ++ "/{s}/{s}_input",
-                    .{ device.name, input },
-                ) catch continue;
-                sensor.len = path.len;
-                best = sensor;
-                best_rank = rank;
-            }
+            best = getBetter(best, findInDevice(io, hwmon, device.name));
         }
         return best;
+    }
+
+    /// The best sensor of one device, like "hwmon2". Null if it isn't the
+    /// CPU's or can't be read.
+    fn findInDevice(io: Io, hwmon: Io.Dir, device: []const u8) ?Sensor {
+        var dir = hwmon.openDir(
+            io,
+            device,
+            .{ .iterate = true },
+        ) catch return null;
+        defer dir.close(io);
+
+        var name_buffer: [32]u8 = undefined;
+        const driver = std.mem.trim(
+            u8,
+            dir.readFile(io, "name", &name_buffer) catch return null,
+            " \n",
+        );
+
+        var best: ?Sensor = null;
+        var files = dir.iterate();
+        while (files.next(io) catch null) |file| {
+            best = getBetter(best, fromFile(io, dir, device, driver, file.name));
+        }
+        return best;
+    }
+
+    /// The sensor that a device's file labels. Null if it isn't a label file,
+    /// can't be read or isn't for the whole CPU.
+    fn fromFile(
+        io: Io,
+        dir: Io.Dir,
+        device: []const u8,
+        driver: []const u8,
+        file_name: []const u8,
+    ) ?Sensor {
+        const input = getInputPrefix(file_name) orelse return null;
+        var label_buffer: [32]u8 = undefined;
+        const label = std.mem.trim(
+            u8,
+            dir.readFile(io, file_name, &label_buffer) catch return null,
+            " \n",
+        );
+
+        var sensor: Sensor = undefined;
+        sensor.rank = getLabelRank(driver, label) orelse return null;
+        const path = std.fmt.bufPrint(
+            &sensor.buffer,
+            HWMON ++ "/{s}/{s}_input",
+            .{ device, input },
+        ) catch return null;
+        sensor.len = path.len;
+        return sensor;
+    }
+
+    /// The one with the lower rank; on a tie, the one found first.
+    fn getBetter(best: ?Sensor, candidate: ?Sensor) ?Sensor {
+        const current = best orelse return candidate;
+        const new = candidate orelse return best;
+        return if (new.rank < current.rank) new else best;
     }
 
     /// In degrees Celsius. Null if the reading fails: the sample goes on
@@ -138,6 +165,19 @@ test "cpu sensors by driver and label" {
     try std.testing.expectEqual(null, getLabelRank("amdgpu", "edge"));
     try std.testing.expectEqual(null, getLabelRank("acpitz", "Tctl"));
     try std.testing.expectEqual(null, getLabelRank("nvme", "Composite"));
+}
+
+test "the lower rank wins, and the first one on a tie" {
+    const tctl: Sensor = .{ .buffer = undefined, .len = 1, .rank = 1 };
+    const tdie: Sensor = .{ .buffer = undefined, .len = 2, .rank = 0 };
+    const other_tdie: Sensor = .{ .buffer = undefined, .len = 3, .rank = 0 };
+
+    try std.testing.expectEqual(null, Sensor.getBetter(null, null));
+    try std.testing.expectEqual(1, Sensor.getBetter(null, tctl).?.len);
+    try std.testing.expectEqual(1, Sensor.getBetter(tctl, null).?.len);
+    try std.testing.expectEqual(2, Sensor.getBetter(tctl, tdie).?.len);
+    try std.testing.expectEqual(2, Sensor.getBetter(tdie, tctl).?.len);
+    try std.testing.expectEqual(2, Sensor.getBetter(tdie, other_tdie).?.len);
 }
 
 test "temperatures come in millidegrees" {
