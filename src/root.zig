@@ -25,8 +25,6 @@ test {
     _ = loadavg;
     _ = memory;
     _ = process;
-    _ = @import("process/read.zig");
-    _ = @import("process/group.zig");
     _ = temperature;
     _ = users;
     _ = @import("utils.zig");

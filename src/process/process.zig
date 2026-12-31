@@ -3,8 +3,10 @@ const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const Users = @import("../users.zig").Users;
-const read = @import("read.zig");
-const group = @import("group.zig");
+const readProcess = @import("read.zig").readProcess;
+const parseUptime = @import("read.zig").parseUptime;
+const USER_HZ = @import("read.zig").USER_HZ;
+const groupByProgram = @import("group.zig").groupByProgram;
 
 const UPTIME = "/proc/uptime";
 
@@ -97,7 +99,7 @@ pub fn getPrograms(
     users: *const Users,
 ) !Sample {
     var uptime_buffer: [128]u8 = undefined;
-    const uptime = try read.parseUptime(try Io.Dir.cwd().readFile(io, UPTIME, &uptime_buffer));
+    const uptime = try parseUptime(try Io.Dir.cwd().readFile(io, UPTIME, &uptime_buffer));
 
     var proc = try Io.Dir.cwd().openDir(io, "/proc", .{ .iterate = true });
     defer proc.close(io);
@@ -109,12 +111,12 @@ pub fn getPrograms(
     // be read, are skipped.
     while (try entries.next(io)) |entry| {
         const pid = std.fmt.parseInt(u32, entry.name, 10) catch continue;
-        var process = try read.readProcess(arena, io, proc, pid, users) orelse continue;
-        process.age = (uptime -| process.time.start) / read.USER_HZ;
+        var process = try readProcess(arena, io, proc, pid, users) orelse continue;
+        process.age = (uptime -| process.time.start) / USER_HZ;
         try processes.put(arena, pid, process);
     }
     return .{
-        .programs = try group.groupByProgram(arena, &processes),
+        .programs = try groupByProgram(arena, &processes),
         .processes = processes,
     };
 }
@@ -176,7 +178,7 @@ test "a program's cpu use adds up its processes" {
     try putProcess(arena, &now, .{ .pid = 20, .name = "foot", .ppid = 1, .exe = "/foot", .kib = 2, .time = .{ .start = 8, .ticks = 400 } });
 
     const previous: Sample = .{ .programs = &.{}, .processes = before };
-    var sample: Sample = .{ .programs = try group.groupByProgram(arena, &now), .processes = now };
+    var sample: Sample = .{ .programs = try groupByProgram(arena, &now), .processes = now };
     sample.compareWith(&previous, 1000);
     const top = sample.programs;
     try std.testing.expectEqual(2, top.len);
@@ -184,4 +186,10 @@ test "a program's cpu use adds up its processes" {
     try std.testing.expectApproxEqAbs(0.3, top[0].cpu, 1e-9);
     try std.testing.expectEqualStrings("foot", top[1].name);
     try std.testing.expectEqual(0, top[1].cpu);
+}
+
+test {
+    // Each file of the module is tested through this one.
+    _ = @import("read.zig");
+    _ = @import("group.zig");
 }
