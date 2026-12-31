@@ -163,24 +163,12 @@ fn readProcess(
     var status_buffer: [8192]u8 = undefined;
     const status = readProcFile(io, proc, pid, "status", &status_buffer) orelse return null;
 
-    const name = utils.field(status, "Name") orelse return null;
-    const ppid = std.fmt.parseInt(
-        u32,
-        utils.field(status, "PPid") orelse return null,
-        10,
-    ) catch return null;
-    // Uid: real, effective, saved and filesystem; the real one owns it.
-    const uids = utils.field(status, "Uid") orelse return null;
-    const uid = std.fmt.parseInt(
-        u32,
-        uids[0 .. std.mem.findAny(u8, uids, " \t") orelse uids.len],
-        10,
-    ) catch return null;
+    const fields = parseStatus(status) orelse return null;
 
     // PSS splits shared pages between processes, so summing a browser's many
     // processes doesn't count them repeatedly. Other users' processes only
     // expose RSS.
-    const kib = readPss(io, proc, pid) orelse utils.kibField(status, "VmRSS") orelse return null;
+    const kib = readPss(io, proc, pid) orelse fields.rss_kib orelse return null;
     if (kib == 0) return null;
 
     var stat_buffer: [1024]u8 = undefined;
@@ -203,14 +191,48 @@ fn readProcess(
 
     return .{
         .pid = pid,
-        .name = try printableName(arena, getFullProgramName(name, exe, cmdline)),
-        .ppid = ppid,
+        .name = try printableName(arena, getFullProgramName(fields.name, exe, cmdline)),
+        .ppid = fields.ppid,
         .exe = exe,
         .kib = kib,
         .time = stat.time,
-        .user = users.getUserName(uid) orelse try std.fmt.allocPrint(arena, "{d}", .{uid}),
+        .user = users.getUserName(fields.uid) orelse try std.fmt.allocPrint(arena, "{d}", .{fields.uid}),
         .state = stat.state,
         .command = try printableCommand(arena, cmdline orelse ""),
+    };
+}
+
+const StatusFields = struct {
+    /// The kernel's name, cut to MAX_NAME_LEN bytes.
+    name: []const u8,
+    ppid: u32,
+    /// The real uid, which owns the process.
+    uid: u32,
+    /// Resident memory, the fallback when smaps_rollup can't be read.
+    rss_kib: ?u64,
+};
+
+/// Parses /proc/<pid>/status. Null when Name, PPid or Uid is missing or not a
+/// number; the Uid line holds real, effective, saved and filesystem ids, and
+/// only the first, the real one, is read.
+fn parseStatus(status: []const u8) ?StatusFields {
+    const name = utils.field(status, "Name") orelse return null;
+    const ppid = std.fmt.parseInt(
+        u32,
+        utils.field(status, "PPid") orelse return null,
+        10,
+    ) catch return null;
+    const uids = utils.field(status, "Uid") orelse return null;
+    const uid = std.fmt.parseInt(
+        u32,
+        uids[0 .. std.mem.findAny(u8, uids, " \t") orelse uids.len],
+        10,
+    ) catch return null;
+    return .{
+        .name = name,
+        .ppid = ppid,
+        .uid = uid,
+        .rss_kib = utils.kibField(status, "VmRSS"),
     };
 }
 
@@ -683,4 +705,34 @@ test "names that are not UTF-8 are made printable" {
     const arena = arena_state.allocator();
     try std.testing.expectEqualStrings("a?b", try printableName(arena, "a\xffb"));
     try std.testing.expectEqualStrings("ñandú", try printableName(arena, "ñandú"));
+}
+
+test "status fields are read, with the real uid first" {
+    const status =
+        "Name:\tfirefox\n" ++
+        "State:\tS (sleeping)\n" ++
+        "PPid:\t1200\n" ++
+        "Uid:\t1000\t1001\t1002\t1003\n" ++
+        "VmRSS:\t  4096 kB\n";
+    const fields = parseStatus(status).?;
+    try std.testing.expectEqualStrings("firefox", fields.name);
+    try std.testing.expectEqual(1200, fields.ppid);
+    try std.testing.expectEqual(1000, fields.uid);
+    try std.testing.expectEqual(4096, fields.rss_kib);
+}
+
+test "status without VmRSS keeps the fields and no rss" {
+    const status = "Name:\tkthreadd\nPPid:\t0\nUid:\t0\t0\t0\t0\n";
+    const fields = parseStatus(status).?;
+    try std.testing.expectEqual(0, fields.uid);
+    try std.testing.expectEqual(null, fields.rss_kib);
+}
+
+test "status with a missing or non-numeric field is rejected" {
+    try std.testing.expectEqual(null, parseStatus("PPid:\t1\nUid:\t1000\t1000\n"));
+    try std.testing.expectEqual(null, parseStatus("Name:\tx\nUid:\t1000\t1000\n"));
+    try std.testing.expectEqual(null, parseStatus("Name:\tx\nPPid:\t1\n"));
+    try std.testing.expectEqual(null, parseStatus("Name:\tx\nPPid:\tone\nUid:\t1000\n"));
+    try std.testing.expectEqual(null, parseStatus("Name:\tx\nPPid:\t1\nUid:\troot\n"));
+    try std.testing.expectEqual(null, parseStatus(""));
 }
