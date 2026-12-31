@@ -2,10 +2,10 @@
 const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
-const utils = @import("utils.zig");
-const Users = @import("users.zig").Users;
-const Process = @import("process.zig").Process;
-const ProcessTime = @import("process.zig").ProcessTime;
+const utils = @import("../utils.zig");
+const Users = @import("../users.zig").Users;
+const Process = @import("../process.zig").Process;
+const ProcessTime = @import("../process.zig").ProcessTime;
 
 /// The kernel cuts `Name` in /proc/<pid>/status to this many bytes.
 const MAX_NAME_LEN = 15;

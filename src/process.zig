@@ -3,8 +3,8 @@ const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const Users = @import("users.zig").Users;
-const process_read = @import("process_read.zig");
-const program_group = @import("program_group.zig");
+const read = @import("process/read.zig");
+const group = @import("process/group.zig");
 
 const UPTIME = "/proc/uptime";
 
@@ -97,7 +97,7 @@ pub fn getPrograms(
     users: *const Users,
 ) !Sample {
     var uptime_buffer: [128]u8 = undefined;
-    const uptime = try process_read.parseUptime(try Io.Dir.cwd().readFile(io, UPTIME, &uptime_buffer));
+    const uptime = try read.parseUptime(try Io.Dir.cwd().readFile(io, UPTIME, &uptime_buffer));
 
     var proc = try Io.Dir.cwd().openDir(io, "/proc", .{ .iterate = true });
     defer proc.close(io);
@@ -109,12 +109,12 @@ pub fn getPrograms(
     // be read, are skipped.
     while (try entries.next(io)) |entry| {
         const pid = std.fmt.parseInt(u32, entry.name, 10) catch continue;
-        var process = try process_read.readProcess(arena, io, proc, pid, users) orelse continue;
-        process.age = (uptime -| process.time.start) / process_read.USER_HZ;
+        var process = try read.readProcess(arena, io, proc, pid, users) orelse continue;
+        process.age = (uptime -| process.time.start) / read.USER_HZ;
         try processes.put(arena, pid, process);
     }
     return .{
-        .programs = try program_group.groupByProgram(arena, &processes),
+        .programs = try group.groupByProgram(arena, &processes),
         .processes = processes,
     };
 }
@@ -176,7 +176,7 @@ test "a program's cpu use adds up its processes" {
     try putProcess(arena, &now, .{ .pid = 20, .name = "foot", .ppid = 1, .exe = "/foot", .kib = 2, .time = .{ .start = 8, .ticks = 400 } });
 
     const previous: Sample = .{ .programs = &.{}, .processes = before };
-    var sample: Sample = .{ .programs = try program_group.groupByProgram(arena, &now), .processes = now };
+    var sample: Sample = .{ .programs = try group.groupByProgram(arena, &now), .processes = now };
     sample.compareWith(&previous, 1000);
     const top = sample.programs;
     try std.testing.expectEqual(2, top.len);

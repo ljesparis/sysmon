@@ -2,9 +2,9 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const assert = std.debug.assert;
-const Process = @import("process.zig").Process;
-const Program = @import("process.zig").Program;
-const ProcessMap = @import("process.zig").ProcessMap;
+const Process = @import("../process.zig").Process;
+const Program = @import("../process.zig").Program;
+const ProcessMap = @import("../process.zig").ProcessMap;
 
 /// Closing any of these takes down the bar or the whole session.
 const SESSION_PROGRAMS = [_][]const u8{
