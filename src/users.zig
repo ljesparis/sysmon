@@ -36,10 +36,9 @@ pub const Users = struct {
         return users;
     }
 
-    /// Its name, or the uid itself for users not in the file (systemd's
-    /// dynamic users, for one).
-    pub fn name(users: *const Users, arena: Allocator, uid: u32) Allocator.Error![]const u8 {
-        return users.names.get(uid) orelse std.fmt.allocPrint(arena, "{d}", .{uid});
+    /// Get user name by its user id.
+    pub fn getUserName(users: *const Users, uid: u32) ?[]const u8 {
+        return users.names.get(uid);
     }
 };
 
@@ -56,7 +55,7 @@ test "users are named from passwd, or by their uid" {
         \\nouid:x:abc:0::/:/bin/false
         \\other:x:1000:1000::/:/bin/false
     );
-    try std.testing.expectEqualStrings("root", try users.name(arena, 0));
-    try std.testing.expectEqualStrings("luis", try users.name(arena, 1000));
-    try std.testing.expectEqualStrings("61184", try users.name(arena, 61184));
+    try std.testing.expectEqualStrings("root", try users.getUserName(arena, 0));
+    try std.testing.expectEqualStrings("luis", try users.getUserName(arena, 1000));
+    try std.testing.expectEqualStrings("61184", try users.getUserName(arena, 61184));
 }

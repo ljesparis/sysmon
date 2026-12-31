@@ -4,6 +4,7 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const utils = @import("utils.zig");
 const Users = @import("users.zig").Users;
+const assert = std.debug.assert;
 
 /// The kernel cuts `Name` in /proc/<pid>/status to this many bytes.
 const MAX_NAME_LEN = 15;
@@ -30,22 +31,14 @@ const SESSION_PROGRAMS = [_][]const u8{
     "quickshell",
 };
 
-pub const Program = struct {
-    name: []const u8,
-    kib: u64,
-    pids: []const u32,
-    /// Every process counted in `kib`, helpers included.
-    processes: u32,
-    /// Busy fraction of the whole machine since the previous sample, 0 to 1,
-    /// like the total in /proc/stat.
-    cpu: f64,
-    /// Each of its `processes`, largest first by memory.
-    details: []const Detail,
-
-    fn moreMemory(_: void, a: Program, b: Program) bool {
-        return a.kib > b.kib;
-    }
-};
+fn moreMemory(comptime T: type) fn (void, T, T) bool {
+    comptime assert(@hasField(T, "kib"));
+    return struct {
+        fn compare(_: void, a: T, b: T) bool {
+            return a.kib > b.kib;
+        }
+    }.compare;
+}
 
 /// One process of a program, for the card's expanded row.
 pub const Detail = struct {
@@ -60,10 +53,19 @@ pub const Detail = struct {
     /// Seconds since it started.
     age: u64,
     kib: u64,
+};
 
-    fn moreMemory(_: void, a: Detail, b: Detail) bool {
-        return a.kib > b.kib;
-    }
+pub const Program = struct {
+    name: []const u8,
+    kib: u64,
+    pids: []const u32,
+    /// Every process counted in `kib`, helpers included.
+    processes: u32,
+    /// Busy fraction of the whole machine since the previous sample, 0 to 1,
+    /// like the total in /proc/stat.
+    cpu: f64,
+    /// Each of its `processes`, largest first by memory.
+    details: []const Detail,
 };
 
 const Process = struct {
@@ -208,7 +210,7 @@ fn readProcess(
         .exe = exe,
         .kib = kib,
         .time = stat.time,
-        .user = try users.name(arena, uid),
+        .user = users.getUserName(uid) orelse try std.fmt.allocPrint(arena, "{d}", .{uid}),
         .state = stat.state,
         .command = try printableCommand(arena, cmdline orelse ""),
     };
@@ -388,7 +390,7 @@ fn groupByProgram(
     // Turn the map into a list, since a map can't be sorted.
     while (it.next()) |total| {
         const details = total.value_ptr.details.items;
-        std.mem.sort(Detail, details, {}, Detail.moreMemory);
+        std.mem.sort(Detail, details, {}, moreMemory(Detail));
         try programs.append(arena, .{
             .name = total.key_ptr.*,
             .kib = total.value_ptr.kib,
@@ -398,7 +400,7 @@ fn groupByProgram(
             .details = details,
         });
     }
-    std.mem.sort(Program, programs.items, {}, Program.moreMemory);
+    std.mem.sort(Program, programs.items, {}, moreMemory(Program));
     return programs.items;
 }
 
