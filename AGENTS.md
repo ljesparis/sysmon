@@ -55,14 +55,14 @@ omarchy restart shell                    # load changed QML; reloadPlugins keeps
      ```
 
      `cpu.total`, each CPU's `busy` and each program's `cpu` (its share of the whole machine) are 0–1 fractions. `cpu.temp` is °C or `null` without a known sensor (see `src/temperature.zig`). `cpu.loadavg` is the load average over 1, 5 and 15 minutes, from `/proc/loadavg`. In `memory`, `used + cache + free == total`, each defined from `/proc/meminfo` fields in `src/memory.zig`. `pids` lists the processes the card's close button sends SIGTERM to (empty: button disabled), and `details` lists every process in the program, helpers included, largest first by memory (the card counts them for the number next to the name): `user` is the real user's name (its uid without one in `/etc/passwd`), `state` the letter in `/proc/<pid>/stat`, `command` the command line with spaces for NULs, cut to 256 bytes, and `age` seconds since it started. Everything else is KiB.
-   - It comes from the `Stats` and `Cpu` structs in `src/main.zig`, `CpuUsage` in `src/cpu.zig`, `Memory` in `src/memory.zig` and the fields of `Program` and `Process.jsonStringify` (each of the `details`) in `src/process.zig`. Renaming any of them breaks the QML with no compile error: change both sides together.
+   - It comes from the `Stats` and `Cpu` structs in `src/main.zig`, `CpuUsage` in `src/cpu.zig`, `Memory` in `src/memory.zig` and the fields of `Program` and `Process.jsonStringify` (each of the `details`) in `src/process/process.zig`. Renaming any of them breaks the QML with no compile error: change both sides together.
    - `programs` holds every program, largest first by memory. `ui/BarWidget.qml` filters it by the search, re-sorts it when sorting by CPU, and shows every match in a scrollable list. Clicking a row expands it with its first 5 `details`, and a button below shows 5 more each time.
 
 3. **`/proc` is not a snapshot**
    - Processes vanish mid-read and pids get reused. Per-process read errors skip that process, and walks up the parent chain must be bounded.
    - CPU use compares each pid with the previous sample's processes, kept in the other arena; a pid whose `starttime` changed was reused and counts as 0, like a new one.
    - Process names are arbitrary bytes: make them valid UTF-8 before they reach the JSON.
-   - The kernel cuts `Name` to 15 bytes. `fullName` in `src/process.zig` completes a cut name from the executable or a command line argument whose file name begins with it; `SESSION_PROGRAMS` uses the complete names.
+   - The kernel cuts `Name` to 15 bytes. `getFullProgramName` in `src/process/read.zig` completes a cut name from the executable or a command line argument whose file name begins with it; `SESSION_PROGRAMS` in `src/process/group.zig` uses the complete names.
 
 4. **Memory and CPU are counted per program, not per process**
    - PSS, so shared pages aren't counted repeatedly; RSS only for other users' processes, whose PSS is unreadable.
@@ -92,7 +92,9 @@ src/root.zig        module exports and test registration
 src/cpu.zig         CPU use, from /proc/stat
 src/loadavg.zig     load average, from /proc/loadavg
 src/memory.zig      system memory, from /proc/meminfo
-src/process.zig     memory and CPU per program, from /proc/<pid>
+src/process/process.zig process and program types, and the sample from getPrograms
+src/process/read.zig reads one process from /proc/<pid>
+src/process/group.zig groups processes into programs, largest first
 src/temperature.zig CPU temperature, from /sys/class/hwmon
 src/users.zig       user names by uid, from /etc/passwd
 src/utils.zig       shared parsing helpers
