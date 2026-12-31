@@ -4,6 +4,8 @@ const cpu = @import("cpu.zig");
 const loadavg = @import("loadavg.zig");
 const memory = @import("memory.zig");
 const process = @import("process.zig");
+const process_read = @import("process_read.zig");
+const program_group = @import("program_group.zig");
 const temperature = @import("temperature.zig");
 const users = @import("users.zig");
 
@@ -25,6 +27,8 @@ test {
     _ = loadavg;
     _ = memory;
     _ = process;
+    _ = process_read;
+    _ = program_group;
     _ = temperature;
     _ = users;
     _ = @import("utils.zig");

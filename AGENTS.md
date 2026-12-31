@@ -62,7 +62,7 @@ omarchy restart shell                    # load changed QML; reloadPlugins keeps
    - Processes vanish mid-read and pids get reused. Per-process read errors skip that process, and walks up the parent chain must be bounded.
    - CPU use compares each pid with the previous sample's processes, kept in the other arena; a pid whose `starttime` changed was reused and counts as 0, like a new one.
    - Process names are arbitrary bytes: make them valid UTF-8 before they reach the JSON.
-   - The kernel cuts `Name` to 15 bytes. `fullName` in `src/process.zig` completes a cut name from the executable or a command line argument whose file name begins with it; `SESSION_PROGRAMS` uses the complete names.
+   - The kernel cuts `Name` to 15 bytes. `getFullProgramName` in `src/process_read.zig` completes a cut name from the executable or a command line argument whose file name begins with it; `SESSION_PROGRAMS` in `src/program_group.zig` uses the complete names.
 
 4. **Memory and CPU are counted per program, not per process**
    - PSS, so shared pages aren't counted repeatedly; RSS only for other users' processes, whose PSS is unreadable.
@@ -92,7 +92,9 @@ src/root.zig        module exports and test registration
 src/cpu.zig         CPU use, from /proc/stat
 src/loadavg.zig     load average, from /proc/loadavg
 src/memory.zig      system memory, from /proc/meminfo
-src/process.zig     memory and CPU per program, from /proc/<pid>
+src/process.zig     process and program types, and the sample from getPrograms
+src/process_read.zig reads one process from /proc/<pid>
+src/program_group.zig groups processes into programs, largest first
 src/temperature.zig CPU temperature, from /sys/class/hwmon
 src/users.zig       user names by uid, from /etc/passwd
 src/utils.zig       shared parsing helpers
