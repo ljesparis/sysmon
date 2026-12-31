@@ -2,9 +2,9 @@
 const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
-const Users = @import("users.zig").Users;
-const read = @import("process/read.zig");
-const group = @import("process/group.zig");
+const Users = @import("../users.zig").Users;
+const read = @import("read.zig");
+const group = @import("group.zig");
 
 const UPTIME = "/proc/uptime";
 

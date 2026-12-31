@@ -3,7 +3,7 @@
 const cpu = @import("cpu.zig");
 const loadavg = @import("loadavg.zig");
 const memory = @import("memory.zig");
-const process = @import("process.zig");
+const process = @import("process/process.zig");
 const temperature = @import("temperature.zig");
 const users = @import("users.zig");
 

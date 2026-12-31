@@ -55,7 +55,7 @@ omarchy restart shell                    # load changed QML; reloadPlugins keeps
      ```
 
      `cpu.total`, each CPU's `busy` and each program's `cpu` (its share of the whole machine) are 0–1 fractions. `cpu.temp` is °C or `null` without a known sensor (see `src/temperature.zig`). `cpu.loadavg` is the load average over 1, 5 and 15 minutes, from `/proc/loadavg`. In `memory`, `used + cache + free == total`, each defined from `/proc/meminfo` fields in `src/memory.zig`. `pids` lists the processes the card's close button sends SIGTERM to (empty: button disabled), and `details` lists every process in the program, helpers included, largest first by memory (the card counts them for the number next to the name): `user` is the real user's name (its uid without one in `/etc/passwd`), `state` the letter in `/proc/<pid>/stat`, `command` the command line with spaces for NULs, cut to 256 bytes, and `age` seconds since it started. Everything else is KiB.
-   - It comes from the `Stats` and `Cpu` structs in `src/main.zig`, `CpuUsage` in `src/cpu.zig`, `Memory` in `src/memory.zig` and the fields of `Program` and `Process.jsonStringify` (each of the `details`) in `src/process.zig`. Renaming any of them breaks the QML with no compile error: change both sides together.
+   - It comes from the `Stats` and `Cpu` structs in `src/main.zig`, `CpuUsage` in `src/cpu.zig`, `Memory` in `src/memory.zig` and the fields of `Program` and `Process.jsonStringify` (each of the `details`) in `src/process/process.zig`. Renaming any of them breaks the QML with no compile error: change both sides together.
    - `programs` holds every program, largest first by memory. `ui/BarWidget.qml` filters it by the search, re-sorts it when sorting by CPU, and shows every match in a scrollable list. Clicking a row expands it with its first 5 `details`, and a button below shows 5 more each time.
 
 3. **`/proc` is not a snapshot**
@@ -92,7 +92,7 @@ src/root.zig        module exports and test registration
 src/cpu.zig         CPU use, from /proc/stat
 src/loadavg.zig     load average, from /proc/loadavg
 src/memory.zig      system memory, from /proc/meminfo
-src/process.zig     process and program types, and the sample from getPrograms
+src/process/process.zig process and program types, and the sample from getPrograms
 src/process/read.zig reads one process from /proc/<pid>
 src/process/group.zig groups processes into programs, largest first
 src/temperature.zig CPU temperature, from /sys/class/hwmon
