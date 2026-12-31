@@ -106,7 +106,11 @@ i18n/               UI strings, en and es
 manifest.json       plugin metadata for Omarchy
 build.zig           build, tests and the list of installed files
 install.sh          builds and installs into the live bar
+tools/stress_cpu.sh keeps CPUs busy, to see the card under load
+tools/stress_ram.sh fills the memory, to see the card under load
 .github/workflows/ci.yml  format check and tests on GitHub
+README.md           what it is, installing and shortcuts, for users
+docs/images/        README screenshots
 LICENSE             MIT license
 ```
 
@@ -130,7 +134,7 @@ When unsure, assume the higher tier. Never run `install.sh` unless the user aske
 
 ### Add a file
 - QML, i18n or other plugin files: add them to the list in `build.zig`.
-- Any file: add it to the README table and the map in section 4.
+- Any file: add it to the map in section 4.
 
 ### Work on the card
 - `popupOpen: true` in `ui/BarWidget.qml` keeps the card open across reloads. Set it back to `false` before finishing: while open it samples continuously.
