@@ -42,7 +42,7 @@ pub const Users = struct {
     }
 };
 
-test "users are named from passwd, or by their uid" {
+test "users are named from passwd, or null without an entry" {
     var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -55,7 +55,7 @@ test "users are named from passwd, or by their uid" {
         \\nouid:x:abc:0::/:/bin/false
         \\other:x:1000:1000::/:/bin/false
     );
-    try std.testing.expectEqualStrings("root", try users.getUserName(arena, 0));
-    try std.testing.expectEqualStrings("luis", try users.getUserName(arena, 1000));
-    try std.testing.expectEqualStrings("61184", try users.getUserName(arena, 61184));
+    try std.testing.expectEqualStrings("root", users.getUserName(0).?);
+    try std.testing.expectEqualStrings("luis", users.getUserName(1000).?);
+    try std.testing.expectEqual(null, users.getUserName(61184));
 }
