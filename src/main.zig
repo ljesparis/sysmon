@@ -50,7 +50,7 @@ pub fn main(init: std.process.Init) !void {
 
     // A first reading, so the first sample already has CPU use to show.
     var before = try sysmon.CpuTimes.read(arenas[current].allocator(), io);
-    var before_programs = try sysmon.getPrograms(arenas[current].allocator(), io, &users, &.empty, 0);
+    var before_programs = try sysmon.getPrograms(arenas[current].allocator(), io, &users);
     try io.sleep(.fromMilliseconds(250), .awake);
     while (true) {
         current = 1 - current;
@@ -58,13 +58,8 @@ pub fn main(init: std.process.Init) !void {
         const arena = arenas[current].allocator();
 
         const now = try sysmon.CpuTimes.read(arena, io);
-        const programs = try sysmon.getPrograms(
-            arena,
-            io,
-            &users,
-            &before_programs.processes,
-            sysmon.getElapsedTicks(now, before),
-        );
+        var programs = try sysmon.getPrograms(arena, io, &users);
+        programs.compareWith(&before_programs, sysmon.getElapsedTicks(now, before));
 
         printStats(out, .{
             .cpu = .{

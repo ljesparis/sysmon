@@ -40,45 +40,47 @@ fn moreMemory(comptime T: type) fn (void, T, T) bool {
     }.compare;
 }
 
-/// One process of a program, for the card's expanded row.
-pub const Detail = struct {
-    pid: u32,
-    /// Name of the real user, or its uid when it has none.
-    user: []const u8,
-    /// The letter in /proc/<pid>/stat: R running, S sleeping, D waiting on I/O…
-    state: []const u8,
-    /// Arguments separated by spaces, cut to MAX_COMMAND_LEN bytes. Empty when
-    /// the process has cleared it.
-    command: []const u8,
-    /// Seconds since it started.
-    age: u64,
-    kib: u64,
-};
-
 pub const Program = struct {
     name: []const u8,
     kib: u64,
     pids: []const u32,
-    /// Every process counted in `kib`, helpers included.
-    processes: u32,
     /// Busy fraction of the whole machine since the previous sample, 0 to 1,
-    /// like the total in /proc/stat.
-    cpu: f64,
-    /// Each of its `processes`, largest first by memory.
-    details: []const Detail,
+    /// like the total in /proc/stat. 0 until `Sample.compareWith` measures it.
+    cpu: f64 = 0,
+    /// Every process counted in `kib`, helpers included, largest first by memory.
+    details: []const Process,
 };
 
 const Process = struct {
+    pid: u32,
     name: []const u8,
     ppid: u32,
     /// Null when the process belongs to another user.
     exe: ?[]const u8,
     kib: u64,
     time: ProcessTime = .{},
+    /// Name of the real user, or its uid when it has none.
     user: []const u8 = "",
+    /// The letter in /proc/<pid>/stat: R running, S sleeping, D waiting on I/O…
     state: u8 = 'S',
+    /// Arguments separated by spaces, cut to MAX_COMMAND_LEN bytes. Empty when
+    /// the process has cleared it.
     command: []const u8 = "",
+    /// Seconds since it started.
     age: u64 = 0,
+
+    /// Only what the card shows; ui/ProgramDetails.qml reads these by name.
+    pub fn jsonStringify(process: Process, json: anytype) !void {
+        try json.write(.{
+            .pid = process.pid,
+            .user = process.user,
+            // A string, as a lone u8 would be written as a number.
+            .state = @as([]const u8, &.{process.state}),
+            .command = process.command,
+            .age = process.age,
+            .kib = process.kib,
+        });
+    }
 };
 
 /// CPU time a process has used since it started, in clock ticks.
@@ -103,21 +105,28 @@ pub const ProcessMap = std.AutoHashMapUnmanaged(u32, Process);
 
 pub const Sample = struct {
     /// Largest first.
-    programs: []const Program,
+    programs: []Program,
     /// Every process read, to compare CPU times with in the next sample.
     processes: ProcessMap,
+
+    /// Sets each program's CPU use since `before`, the previous sample, taken
+    /// `elapsed` total CPU ticks ago.
+    pub fn compareWith(now: *Sample, before: *const Sample, elapsed: u64) void {
+        for (now.programs) |*program| {
+            program.cpu = 0;
+            for (program.details) |process| {
+                const previous = if (before.processes.get(process.pid)) |p| p.time else null;
+                program.cpu += process.time.busySince(previous, elapsed);
+            }
+        }
+    }
 };
 
-/// Every program with memory of its own, largest first. Its CPU use is
-/// measured against `before`, the previous sample's processes, `elapsed` total
-/// CPU ticks ago. Allocates freely from `arena`, which the caller is expected to
-/// reset, but not before the next sample has been compared with this one.
+/// Returns the running programs, largest first by memory, each with its processes.
 pub fn getPrograms(
     arena: Allocator,
     io: Io,
     users: *const Users,
-    before: *const ProcessMap,
-    elapsed: u64,
 ) !Sample {
     var uptime_buffer: [128]u8 = undefined;
     const uptime = try parseUptime(try Io.Dir.cwd().readFile(io, UPTIME, &uptime_buffer));
@@ -137,7 +146,7 @@ pub fn getPrograms(
         try processes.put(arena, pid, process);
     }
     return .{
-        .programs = try groupByProgram(arena, &processes, before, elapsed),
+        .programs = try groupByProgram(arena, &processes),
         .processes = processes,
     };
 }
@@ -205,6 +214,7 @@ fn readProcess(
     ) catch null;
 
     return .{
+        .pid = pid,
         .name = try printableName(arena, getFullProgramName(name, exe, cmdline)),
         .ppid = ppid,
         .exe = exe,
@@ -345,43 +355,29 @@ fn printableName(
 fn groupByProgram(
     arena: Allocator,
     processes: *const ProcessMap,
-    before: *const ProcessMap,
-    elapsed: u64,
-) Allocator.Error![]const Program {
+) Allocator.Error![]Program {
     const Total = struct {
         kib: u64 = 0,
-        cpu: f64 = 0,
-        processes: u32 = 0,
         pids: std.ArrayList(u32) = .empty,
-        details: std.ArrayList(Detail) = .empty,
+        details: std.ArrayList(Process) = .empty,
     };
     var totals: std.StringHashMapUnmanaged(Total) = .empty;
     var all = processes.iterator();
-    // Group processes by program: add up their memory and CPU, and collect the
-    // pids that close it. Only main processes are collected, as helpers go with
+    // Group processes by program: add up their memory, and collect the pids
+    // that close it. Only main processes are collected, as helpers go with
     // them.
     while (all.next()) |entry| {
         const process = entry.value_ptr.*;
         const name = programName(processes, process);
         const total = try totals.getOrPutValue(arena, name, .{});
         total.value_ptr.kib += process.kib;
-        const previous = if (before.get(entry.key_ptr.*)) |p| p.time else null;
-        total.value_ptr.cpu += process.time.busySince(previous, elapsed);
-        total.value_ptr.processes += 1;
-        try total.value_ptr.details.append(arena, .{
-            .pid = entry.key_ptr.*,
-            .user = process.user,
-            .state = try arena.dupe(u8, &.{process.state}),
-            .command = process.command,
-            .age = process.age,
-            .kib = process.kib,
-        });
+        try total.value_ptr.details.append(arena, process);
 
         // Without an exe it is another user's process, which we can't signal.
         if (process.exe != null and !isSessionProgram(name) and
             sameProgramParent(processes, process) == null)
         {
-            try total.value_ptr.pids.append(arena, entry.key_ptr.*);
+            try total.value_ptr.pids.append(arena, process.pid);
         }
     }
 
@@ -390,13 +386,11 @@ fn groupByProgram(
     // Turn the map into a list, since a map can't be sorted.
     while (it.next()) |total| {
         const details = total.value_ptr.details.items;
-        std.mem.sort(Detail, details, {}, moreMemory(Detail));
+        std.mem.sort(Process, details, {}, moreMemory(Process));
         try programs.append(arena, .{
             .name = total.key_ptr.*,
             .kib = total.value_ptr.kib,
             .pids = total.value_ptr.pids.items,
-            .processes = total.value_ptr.processes,
-            .cpu = total.value_ptr.cpu,
             .details = details,
         });
     }
@@ -434,50 +428,59 @@ fn isSessionProgram(name: []const u8) bool {
     return false;
 }
 
+fn putProcess(arena: Allocator, processes: *ProcessMap, process: Process) !void {
+    try processes.put(arena, process.pid, process);
+}
+
 test "helpers count towards their parent's program" {
     var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
     var processes: ProcessMap = .empty;
-    try processes.put(arena, 1, .{
+    try putProcess(arena, &processes, .{
+        .pid = 1,
         .name = "systemd",
         .ppid = 0,
         .exe = null,
         .kib = 5,
     });
-    try processes.put(arena, 10, .{
+    try putProcess(arena, &processes, .{
+        .pid = 10,
         .name = "firefox",
         .ppid = 1,
         .exe = "/usr/lib/firefox",
         .kib = 100,
     });
-    try processes.put(arena, 11, .{
+    try putProcess(arena, &processes, .{
+        .pid = 11,
         .name = "Isolated Web Co",
         .ppid = 10,
         .exe = "/usr/lib/firefox",
         .kib = 200,
     });
-    try processes.put(arena, 12, .{
+    try putProcess(arena, &processes, .{
+        .pid = 12,
         .name = "bash",
         .ppid = 10,
         .exe = "/usr/bin/bash",
         .kib = 20,
     });
-    try processes.put(arena, 13, .{
+    try putProcess(arena, &processes, .{
+        .pid = 13,
         .name = "foot",
         .ppid = 1,
         .exe = "/usr/bin/foot",
         .kib = 30,
     });
 
-    const top = try groupByProgram(arena, &processes, &.empty, 0);
+    const top = try groupByProgram(arena, &processes);
     try std.testing.expectEqual(4, top.len);
     try std.testing.expectEqualStrings("firefox", top[0].name);
     try std.testing.expectEqual(300, top[0].kib);
-    try std.testing.expectEqual(2, top[0].processes);
+    try std.testing.expectEqual(2, top[0].details.len);
     try std.testing.expectEqualStrings("foot", top[1].name);
-    try std.testing.expectEqual(1, top[1].processes);
+    try std.testing.expectEqual(1, top[1].details.len);
     try std.testing.expectEqualStrings("bash", top[2].name);
     try std.testing.expectEqualStrings("systemd", top[3].name);
 }
@@ -488,21 +491,21 @@ test "only the main processes of closable programs are listed" {
     const arena = arena_state.allocator();
 
     var processes: ProcessMap = .empty;
-    try processes.put(arena, 10, .{ .name = "firefox", .ppid = 1, .exe = "/firefox", .kib = 400 });
-    try processes.put(arena, 11, .{ .name = "Web Content", .ppid = 10, .exe = "/firefox", .kib = 100 });
+    try putProcess(arena, &processes, .{ .pid = 10, .name = "firefox", .ppid = 1, .exe = "/firefox", .kib = 400 });
+    try putProcess(arena, &processes, .{ .pid = 11, .name = "Web Content", .ppid = 10, .exe = "/firefox", .kib = 100 });
     // Two separate instances of one program.
-    try processes.put(arena, 20, .{ .name = "bash", .ppid = 1, .exe = "/bash", .kib = 200 });
-    try processes.put(arena, 21, .{ .name = "bash", .ppid = 1, .exe = "/bash", .kib = 200 });
+    try putProcess(arena, &processes, .{ .pid = 20, .name = "bash", .ppid = 1, .exe = "/bash", .kib = 200 });
+    try putProcess(arena, &processes, .{ .pid = 21, .name = "bash", .ppid = 1, .exe = "/bash", .kib = 200 });
     // Another user's, and part of the session.
-    try processes.put(arena, 30, .{ .name = "dockerd", .ppid = 1, .exe = null, .kib = 300 });
-    try processes.put(arena, 40, .{ .name = "Hyprland", .ppid = 1, .exe = "/Hyprland", .kib = 50 });
+    try putProcess(arena, &processes, .{ .pid = 30, .name = "dockerd", .ppid = 1, .exe = null, .kib = 300 });
+    try putProcess(arena, &processes, .{ .pid = 40, .name = "Hyprland", .ppid = 1, .exe = "/Hyprland", .kib = 50 });
 
-    const top = try groupByProgram(arena, &processes, &.empty, 0);
+    const top = try groupByProgram(arena, &processes);
     try std.testing.expectEqual(4, top.len);
     try std.testing.expectEqualStrings("firefox", top[0].name);
     try std.testing.expectEqualSlices(u32, &.{10}, top[0].pids);
     // Helpers can't be closed on their own, but are still counted.
-    try std.testing.expectEqual(2, top[0].processes);
+    try std.testing.expectEqual(2, top[0].details.len);
     try std.testing.expectEqualStrings("bash", top[1].name);
     try std.testing.expectEqual(2, top[1].pids.len);
     try std.testing.expectEqualStrings("dockerd", top[2].name);
@@ -559,22 +562,43 @@ test "a program lists each of its processes, largest first" {
     const arena = arena_state.allocator();
 
     var processes: ProcessMap = .empty;
-    try processes.put(arena, 10, .{ .name = "firefox", .ppid = 1, .exe = "/firefox", .kib = 100, .user = "luis", .state = 'S', .command = "/firefox", .age = 60 });
-    try processes.put(arena, 11, .{ .name = "Web Content", .ppid = 10, .exe = "/firefox", .kib = 300, .user = "luis", .state = 'R', .command = "/firefox -contentproc", .age = 30 });
-    try processes.put(arena, 20, .{ .name = "bash", .ppid = 1, .exe = "/bash", .kib = 50 });
+    try putProcess(arena, &processes, .{ .pid = 10, .name = "firefox", .ppid = 1, .exe = "/firefox", .kib = 100, .user = "luis", .state = 'S', .command = "/firefox", .age = 60 });
+    try putProcess(arena, &processes, .{ .pid = 11, .name = "Web Content", .ppid = 10, .exe = "/firefox", .kib = 300, .user = "luis", .state = 'R', .command = "/firefox -contentproc", .age = 30 });
+    try putProcess(arena, &processes, .{ .pid = 20, .name = "bash", .ppid = 1, .exe = "/bash", .kib = 50 });
 
-    const top = try groupByProgram(arena, &processes, &.empty, 0);
+    const top = try groupByProgram(arena, &processes);
     try std.testing.expectEqualStrings("firefox", top[0].name);
     try std.testing.expectEqual(2, top[0].details.len);
     const first = top[0].details[0];
     try std.testing.expectEqual(11, first.pid);
     try std.testing.expectEqualStrings("luis", first.user);
-    try std.testing.expectEqualStrings("R", first.state);
+    try std.testing.expectEqual('R', first.state);
     try std.testing.expectEqualStrings("/firefox -contentproc", first.command);
     try std.testing.expectEqual(30, first.age);
     try std.testing.expectEqual(300, first.kib);
     try std.testing.expectEqual(10, top[0].details[1].pid);
     try std.testing.expectEqual(1, top[1].details.len);
+}
+
+test "a process is written with only the fields the card reads" {
+    const process: Process = .{
+        .pid = 10,
+        .name = "firefox",
+        .ppid = 1,
+        .exe = "/firefox",
+        .kib = 100,
+        .time = .{ .start = 5, .ticks = 7 },
+        .user = "luis",
+        .state = 'R',
+        .command = "/firefox",
+        .age = 60,
+    };
+    var buffer: [256]u8 = undefined;
+    var out: Io.Writer = .fixed(&buffer);
+    try std.json.Stringify.value(process, .{}, &out);
+    try std.testing.expectEqualStrings(
+        \\{"pid":10,"user":"luis","state":"R","command":"/firefox","age":60,"kib":100}
+    , out.buffered());
 }
 
 test "cpu use compares each pid with the same process before" {
@@ -596,19 +620,22 @@ test "a program's cpu use adds up its processes" {
     const arena = arena_state.allocator();
 
     var before: ProcessMap = .empty;
-    try before.put(arena, 10, .{ .name = "firefox", .ppid = 1, .exe = "/firefox", .kib = 1, .time = .{ .start = 5, .ticks = 100 } });
-    try before.put(arena, 11, .{ .name = "Web Content", .ppid = 10, .exe = "/firefox", .kib = 1, .time = .{ .start = 6, .ticks = 100 } });
-    try before.put(arena, 20, .{ .name = "bash", .ppid = 1, .exe = "/bash", .kib = 1, .time = .{ .start = 7, .ticks = 0 } });
+    try putProcess(arena, &before, .{ .pid = 10, .name = "firefox", .ppid = 1, .exe = "/firefox", .kib = 1, .time = .{ .start = 5, .ticks = 100 } });
+    try putProcess(arena, &before, .{ .pid = 11, .name = "Web Content", .ppid = 10, .exe = "/firefox", .kib = 1, .time = .{ .start = 6, .ticks = 100 } });
+    try putProcess(arena, &before, .{ .pid = 20, .name = "bash", .ppid = 1, .exe = "/bash", .kib = 1, .time = .{ .start = 7, .ticks = 0 } });
 
     var now: ProcessMap = .empty;
-    try now.put(arena, 10, .{ .name = "firefox", .ppid = 1, .exe = "/firefox", .kib = 1, .time = .{ .start = 5, .ticks = 200 } });
-    try now.put(arena, 11, .{ .name = "Web Content", .ppid = 10, .exe = "/firefox", .kib = 1, .time = .{ .start = 6, .ticks = 300 } });
+    try putProcess(arena, &now, .{ .pid = 10, .name = "firefox", .ppid = 1, .exe = "/firefox", .kib = 1, .time = .{ .start = 5, .ticks = 200 } });
+    try putProcess(arena, &now, .{ .pid = 11, .name = "Web Content", .ppid = 10, .exe = "/firefox", .kib = 1, .time = .{ .start = 6, .ticks = 300 } });
     // Started since: counts as 0 until the next sample.
-    try now.put(arena, 12, .{ .name = "Web Content", .ppid = 10, .exe = "/firefox", .kib = 1, .time = .{ .start = 9, .ticks = 50 } });
+    try putProcess(arena, &now, .{ .pid = 12, .name = "Web Content", .ppid = 10, .exe = "/firefox", .kib = 1, .time = .{ .start = 9, .ticks = 50 } });
     // Pid 20 now belongs to another program.
-    try now.put(arena, 20, .{ .name = "foot", .ppid = 1, .exe = "/foot", .kib = 2, .time = .{ .start = 8, .ticks = 400 } });
+    try putProcess(arena, &now, .{ .pid = 20, .name = "foot", .ppid = 1, .exe = "/foot", .kib = 2, .time = .{ .start = 8, .ticks = 400 } });
 
-    const top = try groupByProgram(arena, &now, &before, 1000);
+    const previous: Sample = .{ .programs = &.{}, .processes = before };
+    var sample: Sample = .{ .programs = try groupByProgram(arena, &now), .processes = now };
+    sample.compareWith(&previous, 1000);
+    const top = sample.programs;
     try std.testing.expectEqual(2, top.len);
     try std.testing.expectEqualStrings("firefox", top[0].name);
     try std.testing.expectApproxEqAbs(0.3, top[0].cpu, 1e-9);

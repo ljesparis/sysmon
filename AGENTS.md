@@ -49,13 +49,13 @@ omarchy restart shell                    # load changed QML; reloadPlugins keeps
      {
        "cpu":      { "total": 0.12, "temp": 45.0, "loadavg": [0.52, 0.58, 0.59], "cpus": [{ "name": "cpu0", "busy": 0.1 }] },
        "memory":   { "total": 8036048, "used": 3944368, "cache": 3260716, "free": 830964 },
-       "programs": [{ "name": "firefox", "kib": 1836541, "cpu": 0.03, "pids": [2368], "processes": 17,
+       "programs": [{ "name": "firefox", "kib": 1836541, "cpu": 0.03, "pids": [2368],
                       "details": [{ "pid": 2368, "user": "luis", "state": "S", "command": "/usr/lib/firefox/firefox", "age": 5339, "kib": 612000 }] }]
      }
      ```
 
-     `cpu.total`, each CPU's `busy` and each program's `cpu` (its share of the whole machine) are 0–1 fractions. `cpu.temp` is °C or `null` without a known sensor (see `src/temperature.zig`). `cpu.loadavg` is the load average over 1, 5 and 15 minutes, from `/proc/loadavg`. In `memory`, `used + cache + free == total`, each defined from `/proc/meminfo` fields in `src/memory.zig`. `pids` lists the processes the card's close button sends SIGTERM to (empty: button disabled), `processes` counts every process in the program, helpers included, and `details` lists each of them, largest first by memory: `user` is the real user's name (its uid without one in `/etc/passwd`), `state` the letter in `/proc/<pid>/stat`, `command` the command line with spaces for NULs, cut to 256 bytes, and `age` seconds since it started. Everything else is KiB.
-   - It comes from the `Stats` and `Cpu` structs in `src/main.zig`, `CpuUsage` in `src/cpu.zig`, `Memory` in `src/memory.zig` and the fields of `Program` in `src/process.zig`. Renaming any of them breaks the QML with no compile error: change both sides together.
+     `cpu.total`, each CPU's `busy` and each program's `cpu` (its share of the whole machine) are 0–1 fractions. `cpu.temp` is °C or `null` without a known sensor (see `src/temperature.zig`). `cpu.loadavg` is the load average over 1, 5 and 15 minutes, from `/proc/loadavg`. In `memory`, `used + cache + free == total`, each defined from `/proc/meminfo` fields in `src/memory.zig`. `pids` lists the processes the card's close button sends SIGTERM to (empty: button disabled), and `details` lists every process in the program, helpers included, largest first by memory (the card counts them for the number next to the name): `user` is the real user's name (its uid without one in `/etc/passwd`), `state` the letter in `/proc/<pid>/stat`, `command` the command line with spaces for NULs, cut to 256 bytes, and `age` seconds since it started. Everything else is KiB.
+   - It comes from the `Stats` and `Cpu` structs in `src/main.zig`, `CpuUsage` in `src/cpu.zig`, `Memory` in `src/memory.zig` and the fields of `Program` and `Process.jsonStringify` (each of the `details`) in `src/process.zig`. Renaming any of them breaks the QML with no compile error: change both sides together.
    - `programs` holds every program, largest first by memory. `ui/BarWidget.qml` filters it by the search, re-sorts it when sorting by CPU, and shows every match in a scrollable list. Clicking a row expands it with its first 5 `details`, and a button below shows 5 more each time.
 
 3. **`/proc` is not a snapshot**
