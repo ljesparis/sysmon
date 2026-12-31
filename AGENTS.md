@@ -107,6 +107,7 @@ manifest.json       plugin metadata for Omarchy
 build.zig           build, tests and the list of installed files
 install.sh          builds and installs into the live bar
 tools/stress_cpu.sh keeps CPUs busy, to see the card under load
+tools/stress_ram.sh fills the memory, to see the card under load
 .github/workflows/ci.yml  format check and tests on GitHub
 README.md           what it is, installing and shortcuts, for users
 docs/images/        README screenshots
